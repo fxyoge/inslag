@@ -13,10 +13,6 @@ inslag_asset_image.workspace = true
 serde.workspace = true
 resvg = { version = "0.50", default-features = false }
 
-[build-dependencies]
-inslag_asset_pipeline.workspace = true
-inslag_asset_image.workspace = true
-
 [lints]
 workspace = true
 

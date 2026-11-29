@@ -12,14 +12,6 @@ use std::{
     io::Cursor,
 };
 
-pub const IMPLEMENTATION: &str = concat!(
-    env!("CARGO_PKG_NAME"),
-    "/",
-    env!("CARGO_PKG_VERSION"),
-    "/",
-    env!("INSLAG_ASSET_IMPLEMENTATION")
-);
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Image {
     pub width: u32,
@@ -136,9 +128,6 @@ pub fn annotate(source: Asset<Frames>, coordinates: Vec<Coordinate>) -> Asset<Fr
 }
 impl Operation for Annotate {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }
@@ -199,9 +188,6 @@ impl Pixels {
 }
 impl Operation for Pixels {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         std::iter::once(self.source.dependency())
             .chain(self.context.iter().map(Asset::dependency))
@@ -376,9 +362,6 @@ pub fn select(source: Asset<Frames>, indices: impl IntoIterator<Item = usize>) -
 }
 impl Operation for Selection {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }
@@ -504,9 +487,6 @@ impl Sprites {
 }
 impl Operation for Sprites {
     type Output = SpriteCollection;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         self.specs
             .iter()
@@ -601,9 +581,6 @@ impl Transform {
 }
 impl Operation for Transform {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }
@@ -719,9 +696,6 @@ impl Canvas {
 }
 impl Operation for Canvas {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         self.layers.iter().map(|l| l.0.dependency()).collect()
     }
@@ -786,9 +760,6 @@ pub fn png(source: Asset<Frames>, frame: usize) -> Asset<Bytes> {
 }
 impl Operation for Png {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }

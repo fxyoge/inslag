@@ -14,10 +14,6 @@ serde.workspace = true
 flate2 = "1"
 asefile = "0.3.8"
 
-[build-dependencies]
-inslag_asset_pipeline.workspace = true
-inslag_asset_image.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 

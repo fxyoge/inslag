@@ -9,14 +9,6 @@ use inslag_asset_pipeline::{Artifact, Asset, Context, Dependency, Operation, Res
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
 
-pub const IMPLEMENTATION: &str = concat!(
-    env!("CARGO_PKG_NAME"),
-    "/",
-    env!("CARGO_PKG_VERSION"),
-    "/",
-    env!("INSLAG_ASSET_IMPLEMENTATION")
-);
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Binding {
     pub name: String,
@@ -59,9 +51,6 @@ impl Aseprite {
 }
 impl Operation for Aseprite {
     type Output = Sheet;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }
@@ -205,9 +194,6 @@ pub fn import(path: impl Into<PathBuf>) -> Asset<SpriteCollection> {
 }
 impl Operation for Import {
     type Output = SpriteCollection;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn sources(&self) -> Vec<PathBuf> {
         vec![self.path.clone()]
     }

@@ -9,8 +9,6 @@ use std::{
     },
 };
 
-const LOCK: &str = "version=4\n[[package]]\nname='pipeline'\nversion='0.1.0'\ndependencies=['codec']\n[[package]]\nname='codec'\nversion='1.0.0'\n";
-
 #[derive(Serialize)]
 struct Source {
     value: String,
@@ -22,9 +20,6 @@ struct Source {
 }
 impl Operation for Source {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        "test-source"
-    }
     fn sources(&self) -> Vec<PathBuf> {
         self.file.iter().cloned().collect()
     }
@@ -50,9 +45,6 @@ struct Same {
 }
 impl Operation for Same {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        "same"
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.input.dependency()]
     }
@@ -74,7 +66,7 @@ fn source(value: &str, calls: &Arc<AtomicUsize>) -> Asset<Bytes> {
 
 #[test]
 fn lazy_warm_cache_check_without_cache_and_missing_output_recovery() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let _unused = source("unused", &calls);
     let pipeline = || -> Result<Pipeline> {
@@ -100,7 +92,7 @@ fn lazy_warm_cache_check_without_cache_and_missing_output_recovery() -> Result<(
 
 #[test]
 fn declared_and_discovered_sources_invalidate_and_reverts_reuse() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     fs::write(root.path().join("input"), "a")?;
     fs::write(root.path().join("linked"), "b")?;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -132,7 +124,7 @@ fn declared_and_discovered_sources_invalidate_and_reverts_reuse() -> Result<()> 
 
 #[test]
 fn identical_results_stop_downstream_invalidation_and_exports_are_strict() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     for (value, expected) in [("a", 3), ("b", 2)] {
         let source = source(value, &calls);
@@ -156,7 +148,7 @@ fn identical_results_stop_downstream_invalidation_and_exports_are_strict() -> Re
 
 #[test]
 fn failed_generation_preserves_published_assets_and_unmanaged_files() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut p = Pipeline::new(root.path())?;
     p.export("good", source("original", &calls))?;
@@ -188,7 +180,7 @@ fn failed_generation_preserves_published_assets_and_unmanaged_files() -> Result<
 
 #[test]
 fn unsafe_duplicate_and_prefix_paths_fail() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut p = Pipeline::new(root.path())?;
     for path in ["", "../outside", "/absolute", ".inslag-assets.json"] {
@@ -203,7 +195,7 @@ fn unsafe_duplicate_and_prefix_paths_fail() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn publication_refuses_root_and_nested_symlinks() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     fs::create_dir_all(root.path().join("assets"))?;
     let elsewhere = tempfile::tempdir()?;
     std::os::unix::fs::symlink(elsewhere.path(), root.path().join("assets/generated"))?;
@@ -219,9 +211,6 @@ fn publication_refuses_root_and_nested_symlinks() -> Result<()> {
 struct Discover;
 impl Operation for Discover {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        "discover"
-    }
     fn sources(&self) -> Vec<PathBuf> {
         vec!["input".into()]
     }
@@ -237,7 +226,7 @@ impl Operation for Discover {
 
 #[test]
 fn removed_discovered_inputs_can_be_regenerated_and_are_not_retained() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     fs::write(root.path().join("input"), "linked")?;
     fs::write(root.path().join("linked"), "data")?;
     let pipeline = || -> Result<Pipeline> {
@@ -261,9 +250,6 @@ struct Undeclared {
 }
 impl Operation for Undeclared {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        "undeclared"
-    }
     fn execute(&self, ctx: &Context<'_>) -> Result<Bytes> {
         Ok(Bytes(ctx.input(&self.input)?.0.clone()))
     }
@@ -271,7 +257,7 @@ impl Operation for Undeclared {
 
 #[test]
 fn even_already_evaluated_inputs_must_be_declared() -> Result<()> {
-    let root = project()?;
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let input = source("first", &calls);
     let mut p = Pipeline::new(root.path())?;
@@ -287,8 +273,8 @@ fn even_already_evaluated_inputs_must_be_declared() -> Result<()> {
 }
 
 #[test]
-fn corrupt_cache_is_repaired_and_lock_changes_invalidate_verification() -> Result<()> {
-    let root = project()?;
+fn corrupt_cache_is_repaired_without_changing_valid_outputs() -> Result<()> {
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let pipeline = || -> Result<Pipeline> {
         let mut p = Pipeline::new(root.path())?;
@@ -304,19 +290,44 @@ fn corrupt_cache_is_repaired_and_lock_changes_invalidate_verification() -> Resul
         .join("value.bin");
     fs::write(entry, "corrupt")?;
     pipeline()?.check()?;
-    assert_eq!(pipeline()?.generate()?.executed, 1);
-    fs::write(
-        root.path().join("Cargo.lock"),
-        LOCK.replace("version='1.0.0'", "version='2.0.0'"),
-    )?;
-    assert!(pipeline()?.check().is_err());
-    assert_eq!(pipeline()?.generate()?.executed, 1);
+    let report = pipeline()?.generate()?;
+    assert_eq!(report.executed, 1);
+    assert_eq!(report.written, 0);
     Ok(())
 }
 
 #[test]
-fn unrelated_workspace_dependencies_do_not_invalidate_generated_assets() -> Result<()> {
-    let root = project()?;
+fn cargo_and_processor_sources_do_not_invalidate_assets() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let pipeline = || -> Result<Pipeline> {
+        let mut pipeline = Pipeline::new(root.path())?;
+        pipeline.export("result", source("data", &calls))?;
+        Ok(pipeline)
+    };
+    fs::write(root.path().join("Cargo.lock"), "version=4\n")?;
+    fs::write(
+        root.path().join("Cargo.toml"),
+        "[dependencies]\ncodec='1'\n",
+    )?;
+    fs::create_dir(root.path().join("src"))?;
+    fs::write(root.path().join("src/lib.rs"), "fn process() {}")?;
+    pipeline()?.generate()?;
+    fs::write(root.path().join("Cargo.lock"), "not parsed by the pipeline")?;
+    fs::write(
+        root.path().join("Cargo.toml"),
+        "[dependencies]\ncodec='2'\n",
+    )?;
+    fs::write(root.path().join("src/lib.rs"), "fn changed() {}")?;
+    pipeline()?.check()?;
+    assert_eq!(pipeline()?.generate()?.executed, 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[test]
+fn old_receipts_require_generation_but_still_own_their_exports() -> Result<()> {
+    let root = tempfile::tempdir()?;
     let calls = Arc::new(AtomicUsize::new(0));
     let pipeline = || -> Result<Pipeline> {
         let mut pipeline = Pipeline::new(root.path())?;
@@ -324,176 +335,14 @@ fn unrelated_workspace_dependencies_do_not_invalidate_generated_assets() -> Resu
         Ok(pipeline)
     };
     pipeline()?.generate()?;
-    fs::write(
-        root.path().join("Cargo.lock"),
-        format!(
-            "{LOCK}\n[[package]]\nname='game'\nversion='0.1.0'\ndependencies=['test-helper']\n[[package]]\nname='test-helper'\nversion='3.0.0'\n"
-        ),
-    )?;
-    pipeline()?.check()?;
-    assert_eq!(pipeline()?.generate()?.executed, 0);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    Ok(())
-}
-
-fn legacy_project() -> Result<(tempfile::TempDir, Arc<AtomicUsize>)> {
-    let root = project()?;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let operation = Source {
-        value: "data".into(),
-        file: Some("input".into()),
-        extra: None,
-        fail: false,
-        calls: calls.clone(),
-    };
-    fs::write(root.path().join("input"), "source")?;
-    let descriptor = serde_json::to_value(&operation)?;
-    let mut pipeline = Pipeline::new(root.path())?;
-    pipeline.export("result", Asset::new(operation))?;
-    pipeline.generate()?;
     let path = root.path().join("assets/generated/.inslag-assets.json");
     let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
-    let mut record = manifest["records"]
-        .as_object()
-        .unwrap()
-        .values()
-        .next()
-        .unwrap()
-        .clone();
-    let old_spec = blake3::hash(&serde_json::to_vec(&(
-        "legacy-pipeline",
-        blake3::hash(LOCK.as_bytes()).to_string(),
-        std::any::type_name::<Source>(),
-        std::any::type_name::<Bytes>(),
-        "test-source",
-        descriptor,
-        Vec::<String>::new(),
-    ))?)
-    .to_string();
-    let old_content =
-        blake3::hash(&serde_json::to_vec(&(&old_spec, &record["sources"]))?).to_string();
-    let cache = root.path().join("target/inslag-assets");
-    let current_content = record["content"].as_str().unwrap().to_string();
-    let current_spec = record["spec"].as_str().unwrap().to_string();
-    fs::create_dir_all(cache.join("values").join(&old_content))?;
-    fs::copy(
-        cache
-            .join("values")
-            .join(&current_content)
-            .join("value.bin"),
-        cache.join("values").join(&old_content).join("value.bin"),
-    )?;
-    fs::remove_dir_all(cache.join("values").join(&current_content))?;
-    fs::remove_file(cache.join("specs").join(format!("{current_spec}.json")))?;
-    record["spec"] = old_spec.clone().into();
-    record["content"] = old_content.into();
-    manifest["version"] = 1.into();
-    manifest["records"] = serde_json::json!({old_spec.clone(): record});
-    manifest["roots"]["result"]["spec"] = old_spec.into();
-    fs::write(path, serde_json::to_vec_pretty(&manifest)?)?;
-    Ok((root, calls))
-}
-
-fn legacy_pipeline(root: &std::path::Path, calls: &Arc<AtomicUsize>) -> Result<Pipeline> {
-    let mut pipeline = Pipeline::new(root)?;
-    pipeline.export(
-        "result",
-        Asset::new(Source {
-            value: "data".into(),
-            file: Some("input".into()),
-            extra: None,
-            fail: false,
-            calls: calls.clone(),
-        }),
-    )?;
-    Ok(pipeline)
-}
-
-#[test]
-fn legacy_migration_preserves_pixels_and_cached_results_without_executing_processors() -> Result<()>
-{
-    for cache in [false, true] {
-        let (root, calls) = legacy_project()?;
-        let output = root.path().join("assets/generated/result");
-        let bytes = fs::read(&output)?;
-        let modified = fs::metadata(&output)?.modified()?;
-        if !cache {
-            fs::remove_dir_all(root.path().join("target"))?;
-        }
-        assert!(legacy_pipeline(root.path(), &calls)?.check().is_err());
-        legacy_pipeline(root.path(), &calls)?.migrate_lock(
-            LOCK.as_bytes(),
-            "legacy-pipeline",
-            &[],
-        )?;
-        legacy_pipeline(root.path(), &calls)?.check()?;
-        assert_eq!(fs::read(&output)?, bytes);
-        assert_eq!(fs::metadata(&output)?.modified()?, modified);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        if cache {
-            assert_eq!(
-                legacy_pipeline(root.path(), &calls)?.generate()?.executed,
-                0
-            );
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn legacy_migration_rejects_changed_inputs_dependencies_outputs_and_parameters_atomically()
--> Result<()> {
-    for change in ["input", "dependency", "output", "parameter"] {
-        let (root, calls) = legacy_project()?;
-        let path = root.path().join("assets/generated/.inslag-assets.json");
-        let before = fs::read(&path)?;
-        match change {
-            "input" => fs::write(root.path().join("input"), "changed")?,
-            "dependency" => fs::write(
-                root.path().join("Cargo.lock"),
-                LOCK.replace("version='1.0.0'", "version='2.0.0'"),
-            )?,
-            "output" => fs::write(root.path().join("assets/generated/result"), "corrupt")?,
-            _ => {}
-        }
-        let pipeline = if change == "parameter" {
-            let mut pipeline = Pipeline::new(root.path())?;
-            pipeline.export("result", source("changed", &calls))?;
-            pipeline
-        } else {
-            legacy_pipeline(root.path(), &calls)?
-        };
-        assert!(
-            pipeline
-                .migrate_lock(LOCK.as_bytes(), "legacy-pipeline", &[])
-                .is_err(),
-            "accepted changed {change}"
-        );
-        assert_eq!(fs::read(path)?, before);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-    Ok(())
-}
-
-#[test]
-fn legacy_manifest_overrides_cannot_hide_dependency_requirement_changes() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let previous = "[package]\nname='provider'\nversion='0.1.0'\n[dependencies]\ncodec={git='https://example.invalid/codec',rev='old'}\n";
-    fs::write(
-        root.path().join("Cargo.toml"),
-        previous.replace("rev='old'", "rev='new'"),
-    )?;
-    assert!(LegacyPackage::from_manifest(root.path(), previous.as_bytes()).is_ok());
-    fs::write(
-        root.path().join("Cargo.toml"),
-        format!("{previous}other='2'\n"),
-    )?;
-    assert!(LegacyPackage::from_manifest(root.path(), previous.as_bytes()).is_err());
-    Ok(())
-}
-
-fn project() -> Result<tempfile::TempDir> {
-    let root = tempfile::tempdir()?;
-    fs::write(root.path().join("Cargo.lock"), LOCK)?;
-    Ok(root)
+    manifest["version"] = 2.into();
+    fs::write(&path, serde_json::to_vec(&manifest)?)?;
+    fs::remove_dir_all(root.path().join("target/inslag-assets"))?;
+    assert!(pipeline()?.check().is_err());
+    let report = pipeline()?.generate()?;
+    assert_eq!(report.executed, 1);
+    assert_eq!(report.written, 0);
+    pipeline()?.check()
 }

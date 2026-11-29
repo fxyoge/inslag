@@ -7,9 +7,6 @@ use std::fs;
 struct Fixture(Frames);
 impl Operation for Fixture {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        "frames"
-    }
     fn execute(&self, _: &Context<'_>) -> Result<Frames> {
         Ok(self.0.clone())
     }
@@ -28,7 +25,6 @@ fn frame(color: [u8; 4], depth: f32, pose: u32) -> Frame {
 }
 fn output(asset: Asset<Frames>) -> Result<Image> {
     let root = tempfile::tempdir()?;
-    fs::write(root.path().join("Cargo.lock"), "version=4\n")?;
     let mut p = Pipeline::new(root.path())?;
     p.export("image.png", png(asset, 0))?;
     p.generate()?;

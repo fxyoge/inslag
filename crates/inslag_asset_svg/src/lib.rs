@@ -21,13 +21,6 @@ impl Svg {
 }
 impl Operation for Svg {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        concat!(
-            env!("CARGO_PKG_NAME"),
-            "/",
-            env!("INSLAG_ASSET_IMPLEMENTATION")
-        )
-    }
     fn sources(&self) -> Vec<PathBuf> {
         vec![self.path.clone()]
     }

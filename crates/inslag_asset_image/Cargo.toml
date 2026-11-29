@@ -13,9 +13,6 @@ serde.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 exr = "1"
 
-[build-dependencies]
-inslag_asset_pipeline.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 

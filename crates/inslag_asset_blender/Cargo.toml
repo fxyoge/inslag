@@ -14,10 +14,6 @@ serde.workspace = true
 serde_json.workspace = true
 exr = "1"
 
-[build-dependencies]
-inslag_asset_pipeline.workspace = true
-inslag_asset_image.workspace = true
-
 [lints]
 workspace = true
 

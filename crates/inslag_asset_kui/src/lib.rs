@@ -42,13 +42,6 @@ impl Stylesheet {
 }
 impl Operation for Stylesheet {
     type Output = Bytes;
-    fn implementation(&self) -> &'static str {
-        concat!(
-            env!("CARGO_PKG_NAME"),
-            "/",
-            env!("INSLAG_ASSET_IMPLEMENTATION")
-        )
-    }
     fn dependencies(&self) -> Vec<Dependency> {
         vec![self.source.dependency()]
     }

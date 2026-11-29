@@ -10,9 +10,6 @@ struct Fixture {
 }
 impl Operation for Fixture {
     type Output = Sheet;
-    fn implementation(&self) -> &'static str {
-        "fixture"
-    }
     fn execute(&self, _: &Context<'_>) -> Result<Sheet> {
         Ok(Sheet {
             data: vec![1, 2],
@@ -31,7 +28,6 @@ impl Operation for Fixture {
 #[test]
 fn published_stylesheets_derive_relative_urls_variants_and_frames() -> Result<()> {
     let root = tempfile::tempdir()?;
-    fs::write(root.path().join("Cargo.lock"), "version=4\n")?;
     let mut p = Pipeline::new(root.path())?;
     let sheet = p.export(
         "textures/sheet.aseprite",
@@ -55,7 +51,6 @@ fn published_stylesheets_derive_relative_urls_variants_and_frames() -> Result<()
 #[test]
 fn invalid_selectors_fail_instead_of_injecting_css() -> Result<()> {
     let root = tempfile::tempdir()?;
-    fs::write(root.path().join("Cargo.lock"), "version=4\n")?;
     let mut p = Pipeline::new(root.path())?;
     let sheet = p.export(
         "sheet.aseprite",

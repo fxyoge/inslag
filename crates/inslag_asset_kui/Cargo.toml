@@ -13,10 +13,6 @@ inslag_asset_aseprite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[build-dependencies]
-inslag_asset_pipeline.workspace = true
-inslag_asset_aseprite.workspace = true
-
 [lints]
 workspace = true
 

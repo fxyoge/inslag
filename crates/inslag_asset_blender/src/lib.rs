@@ -14,14 +14,6 @@ use std::{
     process::Command,
 };
 
-const IMPLEMENTATION: &str = concat!(
-    env!("CARGO_PKG_NAME"),
-    "/",
-    env!("CARGO_PKG_VERSION"),
-    "/",
-    env!("INSLAG_ASSET_IMPLEMENTATION")
-);
-
 #[cfg(test)]
 mod tests;
 
@@ -325,9 +317,6 @@ struct RenderReport {
 
 impl Operation for Render {
     type Output = Frames;
-    fn implementation(&self) -> &'static str {
-        IMPLEMENTATION
-    }
     fn sources(&self) -> Vec<PathBuf> {
         vec![self.source.clone()]
     }
