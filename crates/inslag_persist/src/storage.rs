@@ -87,10 +87,20 @@ pub(crate) struct Saving {
     identities: IdentityChanges,
 }
 
-pub(crate) fn begin_save(world: &mut World, handle: SaveHandle) -> Result<Saving, Error> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveMode {
+    Current,
+    SaveAs,
+}
+
+pub(crate) fn begin_save(
+    world: &mut World,
+    handle: SaveHandle,
+    mode: SaveMode,
+) -> Result<Saving, Error> {
     world.flush();
     world.resource_scope(|world, mut registry: Mut<Registry>| {
-        let bundle = capture(world, &mut registry)?;
+        let bundle = capture(world, &mut registry, mode)?;
         let tick = world.read_change_tick();
         let pending = world.resource::<Storage>().commit(handle, bundle)?;
         for entry in &mut registry.entries {
@@ -126,13 +136,19 @@ impl Saving {
     }
 }
 
-fn capture(world: &mut World, registry: &mut Registry) -> Result<SaveBundle, Error> {
+fn capture(
+    world: &mut World,
+    registry: &mut Registry,
+    mode: SaveMode,
+) -> Result<SaveBundle, Error> {
+    let generation = registry.generation.ok_or(Error::Closed)?;
+    let save_as = mode == SaveMode::SaveAs;
     registry.started = true;
     for entry in &mut registry.entries {
         entry.codec.reconcile(world);
     }
     let mut batch = Batch::default();
-    let baseline = registry.baseline;
+    let baseline = registry.baseline && !save_as;
     entity::saving(world.resource::<Identities>().entries.clone(), || {
         let mut contexts = Vec::new();
         for entry in &mut registry.entries {
@@ -140,6 +156,9 @@ fn capture(world: &mut World, registry: &mut Registry) -> Result<SaveBundle, Err
         }
         Ok::<_, Error>(())
     })?;
+    if save_as {
+        batch.deletes.clear();
+    }
     let ids = world.resource::<Identities>();
     let added_entities = if baseline {
         ids.added
@@ -154,13 +173,15 @@ fn capture(world: &mut World, registry: &mut Registry) -> Result<SaveBundle, Err
             .collect()
     };
     Ok(SaveBundle {
-        expected_generation: registry.generation.ok_or(Error::Closed)?,
+        expected_generation: if save_as { 0 } else { generation },
         manifest: registry
             .entries
             .iter()
             .map(|entry| (entry.key.to_owned(), entry.role))
             .collect(),
-        mode: if registry.rewrite_manifest {
+        mode: if save_as {
+            WriteMode::ReplaceRecords
+        } else if registry.rewrite_manifest {
             WriteMode::ReplaceAll
         } else if baseline {
             WriteMode::Incremental
@@ -168,11 +189,14 @@ fn capture(world: &mut World, registry: &mut Registry) -> Result<SaveBundle, Err
             WriteMode::ReplaceRecords
         },
         added_entities,
-        removed_entities: ids
-            .removed
-            .iter()
-            .map(|entity| ids.entries[entity].id)
-            .collect(),
+        removed_entities: if save_as {
+            Vec::new()
+        } else {
+            ids.removed
+                .iter()
+                .map(|entity| ids.entries[entity].id)
+                .collect()
+        },
         entity_count: ids.count,
         batch,
     })

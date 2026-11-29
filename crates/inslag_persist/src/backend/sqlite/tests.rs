@@ -4,7 +4,7 @@ use crate::{
     AppSaveExt, Capture,
     backend::Record,
     component,
-    storage::{begin_save, start_fresh},
+    storage::{SaveMode, begin_save, start_fresh},
 };
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -179,14 +179,14 @@ fn commit_uses_captured_records_and_entity_membership() {
     let world = app.world_mut();
     start_fresh(world);
     let removed = world.spawn(Value(1)).id();
-    let mut saving = begin_save(world, HANDLE).unwrap();
+    let mut saving = begin_save(world, HANDLE, SaveMode::Current).unwrap();
     let result = complete(&mut saving.pending);
     saving.finish(world, &result);
     assert_eq!(result.unwrap().generation, 1);
 
     world.despawn(removed);
     let added = world.spawn(Value(2)).id();
-    let mut saving = begin_save(world, HANDLE).unwrap();
+    let mut saving = begin_save(world, HANDLE, SaveMode::Current).unwrap();
     world.despawn(added);
     world.spawn(Value(3));
     let result = complete(&mut saving.pending);

@@ -2,8 +2,8 @@ use bevy_app::{App, AppExit, Update};
 use bevy_ecs::{prelude::*, system::RunSystemOnce};
 use bevy_time::{Real, Time};
 use inslag_persist::{
-    AppSaveExt, Capture, Dirty, Error, LoadOutcome, SaveCompleted, SaveInfo, SaveOpened,
-    SavePlugin, SaveRequest, SaveStatus, component,
+    AppSaveExt, Capture, Dirty, Error, LoadOutcome, PrepareSave, SaveCompleted, SaveInfo,
+    SaveOpened, SavePlugin, SaveRequest, SaveStatus, component,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -473,7 +473,7 @@ fn deleting_a_closed_save_removes_its_file_without_touching_the_active_save() {
 
 #[cfg(unix)]
 #[test]
-fn saving_after_another_app_deletes_the_database_returns_not_found() {
+fn save_as_recovers_the_live_world_after_another_app_deletes_the_database() {
     let directory = tempfile::tempdir().unwrap();
     let mut writer = app(directory.path());
     let handle = writer.new_request();
@@ -493,6 +493,23 @@ fn saving_after_another_app_deletes_the_database_returns_not_found() {
     );
     assert_eq!(writer.world().resource::<Counter>().0, 42);
     assert!(writer.list_request().unwrap().is_empty());
+
+    let (replacement, stats) = writer.save_as_request().unwrap();
+    assert_ne!(replacement, handle);
+    assert_eq!(stats.generation, 1);
+    assert_eq!(
+        writer.world().resource::<SaveStatus>().handle(),
+        Some(replacement)
+    );
+    assert_eq!(writer.list_request().unwrap()[0].handle, replacement);
+    other.load_request(replacement).unwrap();
+    assert_eq!(other.world().resource::<Counter>().0, 42);
+    let world = other.world_mut();
+    let mut peers = world.query::<(Entity, &Peer)>();
+    assert_eq!(peers.iter(world).count(), 2);
+    for (entity, peer) in peers.iter(world) {
+        assert_eq!(world.get::<Peer>(peer.target).unwrap().target, entity);
+    }
 }
 
 #[derive(Component, Serialize, Deserialize)]
@@ -500,6 +517,86 @@ struct DirtyValue(u64);
 
 #[derive(Component, Serialize, Deserialize)]
 struct ChangedValue(u64);
+
+#[test]
+fn save_as_copies_unchanged_dirty_components_and_switches_only_after_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app(directory.path());
+    app.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
+    let original = app.new_request();
+    let keep = app
+        .world_mut()
+        .spawn((DirtyValue(42), Name::new("keep")))
+        .id();
+    let remove = app.world_mut().spawn(DirtyValue(7)).id();
+    app.save_request().unwrap();
+    app.world_mut().despawn(remove);
+    app.add_systems(PrepareSave, |mut counter: ResMut<Counter>| counter.0 = 89);
+
+    app.world_mut().write_message(SaveRequest::SaveAs);
+    app.update();
+    let status = app.world().resource::<SaveStatus>();
+    assert_eq!(status.handle(), Some(original));
+    assert!(status.is_saving());
+    assert_eq!(app.world().resource::<Counter>().0, 89);
+    settle(&mut app);
+
+    let status = app.world().resource::<SaveStatus>();
+    let copy = status.handle().unwrap();
+    assert_ne!(copy, original);
+    assert!(matches!(status.load(), Some(Ok(LoadOutcome::Fresh))));
+    assert_eq!(status.last_save().unwrap().as_ref().unwrap().generation, 1);
+    assert_eq!(app.world().get::<DirtyValue>(keep).unwrap().0, 42);
+
+    let mut reader = self::app(directory.path());
+    reader.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
+    assert_eq!(reader.list_request().unwrap().len(), 2);
+    reader.load_request(original).unwrap();
+    assert_eq!(reader.world().resource::<Counter>().0, 10);
+    let world = reader.world_mut();
+    assert_eq!(world.query::<&DirtyValue>().iter(world).count(), 2);
+    reader.close_request();
+    reader.load_request(copy).unwrap();
+    assert_eq!(reader.world().resource::<Counter>().0, 89);
+    let world = reader.world_mut();
+    let (value, name) = world
+        .query::<(&DirtyValue, Option<&Name>)>()
+        .single(world)
+        .unwrap();
+    assert_eq!((value.0, name.unwrap().as_str()), (42, "keep"));
+
+    edit_dirty(app.world_mut(), keep, 43);
+    assert_eq!(app.save_request().unwrap().generation, 2);
+    reader.reload().unwrap();
+    let world = reader.world_mut();
+    assert_eq!(world.query::<&DirtyValue>().single(world).unwrap().0, 43);
+}
+
+#[test]
+fn failed_save_as_keeps_the_live_world_and_original_handle() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("saves");
+    std::fs::write(&path, b"not a directory").unwrap();
+    let mut app = app(&path);
+    assert!(
+        app.save_as_request()
+            .is_err_and(|error| matches!(*error, Error::Closed))
+    );
+    let original = app.new_request();
+    app.world_mut().resource_mut::<Counter>().0 = 17;
+    assert!(
+        app.save_as_request()
+            .is_err_and(|error| matches!(*error, Error::Io(_)))
+    );
+    assert_eq!(
+        app.world().resource::<SaveStatus>().handle(),
+        Some(original)
+    );
+    assert_eq!(app.world().resource::<Counter>().0, 17);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(app.save_request().unwrap().generation, 1);
+    assert_eq!(app.list_request().unwrap()[0].handle, original);
+}
 
 #[test]
 fn edits_during_sqlite_commit_survive_success_and_rollback() {
