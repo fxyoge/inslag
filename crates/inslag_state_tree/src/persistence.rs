@@ -121,10 +121,10 @@ pub(crate) fn invalid(message: impl Into<String>) -> Error {
 }
 struct DatamodelAdapter;
 impl inslag_persist::adapter::SaveAdapter for DatamodelAdapter {
-    fn entities(&self, world: &mut World) -> Vec<Entity> {
+    fn entities(&self, world: &World) -> Vec<Entity> {
         crate::plugin::persistence::entities(world)
     }
-    fn capture(&self, world: &mut World) -> Result<inslag_persist::adapter::Captured, Error> {
+    fn capture(&self, world: &World) -> Result<inslag_persist::adapter::Captured, Error> {
         let trees = crate::plugin::persistence::capture(world)?;
         let game_elapsed = world
             .resource::<crate::GameTime>()

@@ -21,8 +21,6 @@ pub enum SaveSet {
 }
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct PrepareSave;
-#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SaveOpened;
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SaveClosed;
@@ -432,8 +430,6 @@ fn start_save(world: &mut World, request: WriteRequest) {
         finish_save(world, Err(Error::NotReady), request);
         return;
     }
-    world.resource_mut::<SaveMetadata>().0.clear();
-    world.run_schedule(PrepareSave);
     match storage::begin_save(world, request.handle, request.mode) {
         Ok(saving) => {
             world.resource_mut::<SaveSession>().operation = Some(Operation::Write(saving, request));

@@ -59,7 +59,7 @@
 //!
 //! The interval uses real time, so pausing the simulation does not pause autosave.
 mod plugins;
-pub use plugins::SavePlugin;
+pub use plugins::{SaveContext, SavePlugin};
 
 pub mod adapter;
 #[cfg_attr(
@@ -81,8 +81,8 @@ pub mod asset;
 pub mod entity;
 
 pub use lifecycle::{
-    LoadOutcome, PrepareSave, SaveClosed, SaveCompleted, SaveOpened, SaveRequest, SaveSet,
-    SaveSettings, SaveStatus,
+    LoadOutcome, SaveClosed, SaveCompleted, SaveOpened, SaveRequest, SaveSet, SaveSettings,
+    SaveStatus,
 };
 pub use registration::{AppSaveExt, Capture, ComponentSave, Dirty, Registration, component};
 pub use storage::{Error, SaveStats};
@@ -95,8 +95,8 @@ pub mod __private {
 
 pub mod prelude {
     pub use crate::{
-        SaveCompleted, SaveHandle, SaveInfo, SaveMetadata, SavePlugin, SaveRequest, SaveSettings,
-        SaveStatus, save,
+        SaveCompleted, SaveContext, SaveHandle, SaveInfo, SaveMetadata, SavePlugin, SaveRequest,
+        SaveSettings, SaveStatus, save,
     };
 }
 
@@ -117,5 +117,5 @@ pub struct SaveInfo {
     pub created_at: SystemTime,
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveMetadata(pub BTreeMap<String, Vec<u8>>);

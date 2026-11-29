@@ -4,30 +4,13 @@ use crate::persistence::{
 };
 use bevy_ecs::{prelude::Without, world::World};
 
-pub(crate) fn entities(world: &mut World) -> Vec<Entity> {
-    query_all::<
-        Entity,
-        (
-            With<StateTreeInstance>,
-            Without<crate::spawn_activity::SpawnedStateTree>,
-            With<crate::PersistStateTree>,
-        ),
-    >(world)
-    .iter(world)
-    .collect()
+pub(crate) fn entities(world: &World) -> Vec<Entity> {
+    persisted_trees(world).map(|(entity, _)| entity).collect()
 }
 
-pub(crate) fn capture(world: &mut World) -> Result<Vec<TreeSnapshot>, Error> {
+pub(crate) fn capture(world: &World) -> Result<Vec<TreeSnapshot>, Error> {
     let mut trees = Vec::new();
-    for (entity, instance) in query_all::<
-        (Entity, &StateTreeInstance),
-        (
-            Without<crate::spawn_activity::SpawnedStateTree>,
-            With<crate::PersistStateTree>,
-        ),
-    >(world)
-    .iter(world)
-    {
+    for (entity, instance) in persisted_trees(world) {
         let definition = world
             .resource::<Assets<StateTreeDefinition>>()
             .get(instance.definition())
@@ -47,6 +30,25 @@ pub(crate) fn capture(world: &mut World) -> Result<Vec<TreeSnapshot>, Error> {
     }
     trees.sort_by_key(|tree| tree.owner);
     Ok(trees)
+}
+
+fn persisted_trees(world: &World) -> impl Iterator<Item = (Entity, &StateTreeInstance)> {
+    let tree = world.component_id::<StateTreeInstance>();
+    let persist = world.component_id::<crate::PersistStateTree>();
+    let spawned = world.component_id::<crate::spawn_activity::SpawnedStateTree>();
+    world
+        .archetypes()
+        .iter()
+        .filter(move |archetype| {
+            tree.is_some_and(|id| archetype.contains(id))
+                && persist.is_some_and(|id| archetype.contains(id))
+                && !spawned.is_some_and(|id| archetype.contains(id))
+        })
+        .flat_map(|archetype| archetype.entities())
+        .map(|entry| {
+            let entity = entry.id();
+            (entity, world.get::<StateTreeInstance>(entity).unwrap())
+        })
 }
 
 pub(crate) fn prepare(world: &mut World, trees: &[TreeSnapshot]) -> Result<Apply, Error> {

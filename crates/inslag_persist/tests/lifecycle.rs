@@ -2,8 +2,8 @@ use bevy_app::{App, AppExit, Update};
 use bevy_ecs::{prelude::*, system::RunSystemOnce};
 use bevy_time::{Real, Time};
 use inslag_persist::{
-    AppSaveExt, Capture, Dirty, Error, LoadOutcome, PrepareSave, SaveCompleted, SaveInfo,
-    SaveMetadata, SaveOpened, SavePlugin, SaveRequest, SaveStatus, component,
+    AppSaveExt, Capture, Dirty, Error, LoadOutcome, SaveCompleted, SaveInfo, SaveOpened,
+    SavePlugin, SaveRequest, SaveStatus, component,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -52,7 +52,14 @@ fn app(path: &Path) -> App {
         .add_plugins(
             SavePlugin::sqlite(path)
                 .autosave(Duration::from_secs(1))
-                .enabled_when(|ready: Res<Ready>| ready.0),
+                .enabled_when(|ready: Res<Ready>| ready.0)
+                .on_save(|world, context| {
+                    let counter = world.resource::<Counter>().0 as u8;
+                    context.insert_metadata("card.json", [counter]);
+                    if counter == 10 {
+                        context.insert_metadata("thumbnail.png", [0, 255]);
+                    }
+                }),
         )
         .persist_resource::<Counter>("counter")
         .persist(component::<Peer>("peer").capture(Capture::Changed))
@@ -85,15 +92,6 @@ fn generation(path: &Path) -> i64 {
 fn metadata_is_replaced_on_each_commit_and_read_without_opening_a_session() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = app(directory.path());
-    app.add_systems(
-        PrepareSave,
-        |counter: Res<Counter>, mut metadata: ResMut<SaveMetadata>| {
-            metadata.0.insert("card.json".into(), vec![counter.0 as u8]);
-            if counter.0 == 10 {
-                metadata.0.insert("thumbnail.png".into(), vec![0, 255]);
-            }
-        },
-    );
     app.update();
     let source = app.new_request();
     let read = |app: &mut App, handle| match app.request(SaveRequest::ReadMetadata(handle)) {
@@ -132,12 +130,6 @@ fn timer_and_request_capture_world_and_metadata_without_waiting_a_frame() {
     for timed in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         let mut app = app(directory.path());
-        app.add_systems(
-            PrepareSave,
-            |counter: Res<Counter>, mut metadata: ResMut<SaveMetadata>| {
-                metadata.0.insert("counter".into(), vec![counter.0 as u8]);
-            },
-        );
         app.update();
         let handle = app.new_request();
         app.world_mut().resource_mut::<Counter>().0 = 21;
@@ -169,7 +161,7 @@ fn timer_and_request_capture_world_and_metadata_without_waiting_a_frame() {
         else {
             panic!("could not read metadata");
         };
-        assert_eq!(metadata.0["counter"], [21]);
+        assert_eq!(metadata.0["card.json"], [21]);
         app.reload().unwrap();
         assert_eq!(app.world().resource::<Counter>().0, 21);
     }

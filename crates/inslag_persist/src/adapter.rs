@@ -32,8 +32,8 @@ pub struct Prepared {
 }
 
 pub trait SaveAdapter: Send + Sync + 'static {
-    fn entities(&self, world: &mut World) -> Vec<Entity>;
-    fn capture(&self, world: &mut World) -> Result<Captured, Error>;
+    fn entities(&self, world: &World) -> Vec<Entity>;
+    fn capture(&self, world: &World) -> Result<Captured, Error>;
     fn prepare(&self, world: &mut World, bytes: &[u8]) -> Result<Prepared, Error>;
     fn clear(&self, world: &mut World);
 }

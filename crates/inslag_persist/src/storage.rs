@@ -99,7 +99,7 @@ pub(crate) fn begin_save(
     mode: SaveMode,
 ) -> Result<Saving, Error> {
     world.flush();
-    let metadata = std::mem::take(&mut *world.resource_mut::<SaveMetadata>());
+    let metadata = crate::plugins::SaveHook::run(world);
     world.resource_scope(|world, mut registry: Mut<Registry>| {
         let bundle = capture(world, &mut registry, mode, metadata)?;
         let tick = world.read_change_tick();

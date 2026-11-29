@@ -6,11 +6,39 @@ use crate::{
     backend::Storage,
     lifecycle::{CheckReadiness, SaveSession, has_work, process, update_interval},
 };
+use std::sync::Arc;
+
+#[derive(Default)]
+pub struct SaveContext {
+    metadata: SaveMetadata,
+}
+
+impl SaveContext {
+    pub fn insert_metadata(&mut self, key: impl Into<String>, value: impl Into<Vec<u8>>) {
+        self.metadata.0.insert(key.into(), value.into());
+    }
+}
+
+type OnSave = dyn Fn(&World, &mut SaveContext) + Send + Sync;
+
+#[derive(Resource)]
+pub(crate) struct SaveHook(Arc<OnSave>);
+
+impl SaveHook {
+    pub(crate) fn run(world: &World) -> SaveMetadata {
+        let mut context = SaveContext::default();
+        if let Some(hook) = world.get_resource::<Self>() {
+            (hook.0)(world, &mut context);
+        }
+        context.metadata
+    }
+}
 
 pub struct SavePlugin {
     storage: Box<dyn Fn() -> Storage + Send + Sync>,
     interval: Option<Duration>,
     readiness: Option<ConfigureReadiness>,
+    on_save: Option<Arc<OnSave>>,
 }
 
 impl SavePlugin {
@@ -26,6 +54,7 @@ impl SavePlugin {
             storage: Box::new(storage),
             interval: None,
             readiness: None,
+            on_save: None,
         }
     }
 
@@ -53,6 +82,14 @@ impl SavePlugin {
         }));
         self
     }
+
+    pub fn on_save(
+        mut self,
+        hook: impl Fn(&World, &mut SaveContext) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_save = Some(Arc::new(hook));
+        self
+    }
 }
 
 impl Plugin for SavePlugin {
@@ -65,8 +102,7 @@ impl Plugin for SavePlugin {
             self.interval.is_none() || app.world().contains_resource::<Time<Real>>(),
             "autosave requires TimePlugin before SavePlugin"
         );
-        app.init_schedule(PrepareSave)
-            .init_schedule(SaveOpened)
+        app.init_schedule(SaveOpened)
             .init_schedule(SaveClosed)
             .init_schedule(CheckReadiness)
             .configure_sets(SaveOpened, (SaveSet::Rebuild, SaveSet::Ready).chain())
@@ -74,7 +110,6 @@ impl Plugin for SavePlugin {
             .add_message::<SaveRequest>()
             .add_message::<SaveCompleted>()
             .init_resource::<SaveSettings>()
-            .init_resource::<SaveMetadata>()
             .insert_resource(SaveSession::default())
             .add_systems(PreStartup, registration::initialize)
             .add_systems(
@@ -90,6 +125,9 @@ impl Plugin for SavePlugin {
             app.insert_resource(SaveSettings {
                 interval: self.interval,
             });
+        }
+        if let Some(hook) = &self.on_save {
+            app.insert_resource(SaveHook(hook.clone()));
         }
         let mut declarations: Vec<_> = inventory::iter::<registration::Declaration>
             .into_iter()
