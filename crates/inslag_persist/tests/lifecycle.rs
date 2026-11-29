@@ -3,7 +3,7 @@ use bevy_ecs::{prelude::*, system::RunSystemOnce};
 use bevy_time::{Real, Time};
 use inslag_persist::{
     AppSaveExt, Capture, Dirty, Error, LoadOutcome, PrepareSave, SaveCompleted, SaveInfo,
-    SaveOpened, SavePlugin, SaveRequest, SaveStatus, component,
+    SaveMetadata, SaveOpened, SavePlugin, SaveRequest, SaveStatus, component,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,52 @@ fn generation(path: &Path) -> i64 {
         .unwrap()
         .query_row("SELECT generation FROM meta", [], |row| row.get(0))
         .unwrap()
+}
+
+#[test]
+fn metadata_is_replaced_on_each_commit_and_read_without_opening_a_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app(directory.path());
+    app.add_systems(
+        PrepareSave,
+        |counter: Res<Counter>, mut metadata: ResMut<SaveMetadata>| {
+            metadata.0.insert("card.json".into(), vec![counter.0 as u8]);
+            if counter.0 == 10 {
+                metadata.0.insert("thumbnail.png".into(), vec![0, 255]);
+            }
+        },
+    );
+    app.update();
+    let source = app.new_request();
+    let read = |app: &mut App, handle| match app.request(SaveRequest::ReadMetadata(handle)) {
+        SaveCompleted::ReadMetadata {
+            handle: read,
+            result,
+        } if read == handle => result,
+        other => panic!("unexpected completion: {other:?}"),
+    };
+    assert!(matches!(read(&mut app, source), Err(error) if matches!(*error, Error::NotFound)));
+    app.save_request().unwrap();
+    assert_eq!(read(&mut app, source).unwrap().0["thumbnail.png"], [0, 255]);
+
+    app.world_mut().resource_mut::<Counter>().0 = 11;
+    let (copy, _) = app.save_as_new_request().unwrap();
+    app.close_request();
+    assert_eq!(
+        read(&mut app, copy).unwrap().0,
+        [("card.json".into(), vec![11])].into()
+    );
+    assert_eq!(read(&mut app, source).unwrap().0["card.json"], [10]);
+    app.load_request(source).unwrap();
+    app.world_mut().resource_mut::<Counter>().0 = 12;
+    app.save_request().unwrap();
+    app.close_request();
+    assert_eq!(
+        read(&mut app, source).unwrap().0,
+        [("card.json".into(), vec![12])].into()
+    );
+    app.delete_request(source).unwrap();
+    assert!(matches!(read(&mut app, source), Err(error) if matches!(*error, Error::NotFound)));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use super::{
     Backend, Batch, Error, Manifest, Pending, RecordOwner, Records, Role, SaveBundle, SaveHandle,
-    SaveInfo, SaveStats, Storage, StoredSave, WriteMode,
+    SaveInfo, SaveMetadata, SaveStats, Storage, StoredSave, WriteMode,
 };
 use crate::SavePlugin;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -112,6 +112,10 @@ impl Backend for Sqlite {
         self.submit(|collection| list(&collection.directory))
     }
 
+    fn read_metadata(&self, handle: SaveHandle) -> Result<Pending<SaveMetadata>, Error> {
+        self.submit(move |collection| read_metadata(&save_path(&collection.directory, handle)))
+    }
+
     fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {
         self.submit(move |collection| collection.delete(handle))
     }
@@ -206,6 +210,29 @@ fn list(directory: &Path) -> Result<Vec<SaveInfo>, Error> {
     Ok(saves)
 }
 
+fn read_metadata(path: &Path) -> Result<SaveMetadata, Error> {
+    match fs::metadata(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Err(Error::NotFound),
+        Err(error) => return Err(error.into()),
+    }
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let transaction = connection.transaction()?;
+    let revision = schema::revision(&transaction, false)?;
+    if read_header(&transaction)?.generation == 0 {
+        return Err(Error::NotFound);
+    }
+    if revision < schema::SAVE_METADATA.revision {
+        return Ok(SaveMetadata::default());
+    }
+    let rows = ReadSaveMetadata.query_many(&transaction)?;
+    Ok(SaveMetadata(
+        rows.into_iter()
+            .map(|row| (row.name, row.payload))
+            .collect(),
+    ))
+}
+
 impl Database {
     fn connection(&mut self, create: bool) -> Result<&mut Connection, Error> {
         if self.connection.is_none() {
@@ -267,6 +294,16 @@ impl Database {
             &bundle.removed_entities,
             &bundle.batch,
         )?;
+        ClearSaveMetadata.execute(&transaction)?;
+        let mut insert = transaction.prepare_cached(InsertSaveMetadata::QUERY)?;
+        for (name, payload) in &bundle.metadata.0 {
+            let command = InsertSaveMetadata::builder()
+                .name(name)
+                .payload(payload)
+                .build();
+            insert.execute(command.as_params())?;
+        }
+        drop(insert);
         AdvanceGeneration::builder()
             .next_generation(next)
             .build()

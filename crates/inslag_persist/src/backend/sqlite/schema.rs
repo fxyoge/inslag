@@ -9,7 +9,12 @@ pub(super) const INITIAL: Migration<&str> = Migration {
     name: "0001_initial.up.sql",
     step: include_str!("migrations/0001_initial.up.sql"),
 };
-pub(super) const CURRENT: Schema = Schema(&[INITIAL]);
+pub(super) const SAVE_METADATA: Migration<&str> = Migration {
+    revision: 2,
+    name: "0002_save_metadata.up.sql",
+    step: include_str!("migrations/0002_save_metadata.up.sql"),
+};
+pub(super) const CURRENT: Schema = Schema(&[INITIAL, SAVE_METADATA]);
 const UNCLAIMED: &str = include_str!("unclaimed.sql");
 
 #[derive(Clone, Copy)]
@@ -47,7 +52,7 @@ impl Schema {
     }
 }
 
-fn revision(connection: &Connection, create: bool) -> Result<u32, Error> {
+pub(super) fn revision(connection: &Connection, create: bool) -> Result<u32, Error> {
     let application = application_id(connection)?;
     let revision: i32 = connection.pragma_query_one(None, "user_version")?;
     match (application, revision) {

@@ -74,6 +74,7 @@ impl Plugin for SavePlugin {
             .add_message::<SaveRequest>()
             .add_message::<SaveCompleted>()
             .init_resource::<SaveSettings>()
+            .init_resource::<SaveMetadata>()
             .insert_resource(SaveSession::default())
             .add_systems(PreStartup, registration::initialize)
             .add_systems(

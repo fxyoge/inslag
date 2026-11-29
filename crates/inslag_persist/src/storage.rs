@@ -1,5 +1,5 @@
 use crate::{
-    SaveHandle,
+    SaveHandle, SaveMetadata,
     backend::{Batch, Manifest, Pending, Records, SaveBundle, Storage, StoredSave, WriteMode},
     entity,
     identity::{Identities, Identity, IdentityChanges},
@@ -99,8 +99,9 @@ pub(crate) fn begin_save(
     mode: SaveMode,
 ) -> Result<Saving, Error> {
     world.flush();
+    let metadata = std::mem::take(&mut *world.resource_mut::<SaveMetadata>());
     world.resource_scope(|world, mut registry: Mut<Registry>| {
-        let bundle = capture(world, &mut registry, mode)?;
+        let bundle = capture(world, &mut registry, mode, metadata)?;
         let tick = world.read_change_tick();
         let pending = world.resource::<Storage>().commit(handle, bundle)?;
         for entry in &mut registry.entries {
@@ -140,6 +141,7 @@ fn capture(
     world: &mut World,
     registry: &mut Registry,
     mode: SaveMode,
+    metadata: SaveMetadata,
 ) -> Result<SaveBundle, Error> {
     let generation = registry.generation.ok_or(Error::Closed)?;
     let save_as_new = mode == SaveMode::SaveAsNew;
@@ -199,6 +201,7 @@ fn capture(
         },
         entity_count: ids.count,
         batch,
+        metadata,
     })
 }
 

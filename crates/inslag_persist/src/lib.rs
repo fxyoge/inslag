@@ -97,14 +97,15 @@ pub mod __private {
 
 pub mod prelude {
     pub use crate::{
-        SaveCompleted, SaveHandle, SaveInfo, SavePlugin, SaveRequest, SaveSettings, SaveStatus,
-        save,
+        SaveCompleted, SaveHandle, SaveInfo, SaveMetadata, SavePlugin, SaveRequest, SaveSettings,
+        SaveStatus, save,
     };
 }
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::SystemCondition;
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 type ConfigureReadiness = Box<dyn Fn(&mut App) + Send + Sync>;
@@ -117,3 +118,6 @@ pub struct SaveInfo {
     pub handle: SaveHandle,
     pub created_at: SystemTime,
 }
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveMetadata(pub BTreeMap<String, Vec<u8>>);

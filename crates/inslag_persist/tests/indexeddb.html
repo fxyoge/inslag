@@ -3,7 +3,7 @@
 <title>IndexedDB save tests</title>
 <output id="result">running</output>
 <script type="module">
-import { commit_save, delete_save, list_saves, read_save } from "../src/backend/indexeddb.js";
+import { commit_save, delete_save, list_saves, read_metadata, read_save } from "../src/backend/indexeddb.js";
 
 const database = `inslag-test-${crypto.randomUUID()}`;
 const first = "00000000000000000000000000000001";
@@ -24,7 +24,7 @@ async function missing(operation) {
     throw new Error("Expected SaveNotFound");
 }
 
-function write(collection, handle, expected = "0", populated = true) {
+function write(collection, handle, expected = "0", populated = true, files = []) {
     return commit_save(database, collection, handle, JSON.stringify({
         expected,
         manifest: [["test", 1]],
@@ -34,16 +34,18 @@ function write(collection, handle, expected = "0", populated = true) {
         removed: [],
         deletes: [],
         upserts: populated ? [["1", "test", []]] : [],
-    }), populated ? [new Uint8Array([42])] : []);
+    }), populated ? [new Uint8Array([42])] : [], files);
 }
 
 try {
-    await write("office", first);
-    await write("office", second);
+    const files = [["card.json", new Uint8Array([0, 255])], ["thumbnail.png", new Uint8Array([42])]];
+    await write("office", first, "0", true, files);
+    await write("office", second, "0", true, files);
     await write("other", first);
     await delete_save(database, "office", first);
 
     await missing(read_save(database, "office", first));
+    await missing(read_metadata(database, "office", first));
     await missing(delete_save(database, "office", first));
     await missing(write("office", first, "1", false));
     const listed = JSON.parse(await list_saves(database, "office"));
@@ -56,6 +58,12 @@ try {
     await write("office", first, "0", false);
     const [metadata, payloads] = await read_save(database, "office", first);
     assert(JSON.parse(metadata).entities.length === 0 && payloads.length === 0, "Orphaned data");
+    assert((await read_metadata(database, "office", first)).length === 0, "Orphaned metadata");
+    let saved = await read_metadata(database, "office", second);
+    assert(saved.length === 2 && saved[0][0] === "card.json" && saved[0][1][1] === 255, "Missing metadata");
+    await write("office", second, "1", false, [["card.json", new Uint8Array([7])]]);
+    saved = await read_metadata(database, "office", second);
+    assert(saved.length === 1 && saved[0][1][0] === 7, "Metadata was not replaced");
     result.textContent = "passed";
 } catch (error) {
     result.textContent = error.stack;

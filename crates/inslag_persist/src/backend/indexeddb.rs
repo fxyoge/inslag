@@ -1,6 +1,6 @@
 use super::{
     Backend, Manifest, Pending, RecordOwner, Records, Role, SaveBundle, SaveHandle, SaveInfo,
-    SaveStats, Storage, StoredSave, WriteMode,
+    SaveMetadata, SaveStats, Storage, StoredSave, WriteMode,
 };
 use crate::{Error, SavePlugin};
 use js_sys::{Array, Reflect, Uint8Array};
@@ -22,12 +22,20 @@ extern "C" {
     async fn read_save(database: &str, collection: &str, handle: &str) -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(catch)]
+    async fn read_metadata(
+        database: &str,
+        collection: &str,
+        handle: &str,
+    ) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(catch)]
     async fn commit_save(
         database: &str,
         collection: &str,
         handle: &str,
-        metadata: &str,
+        changes: &str,
         payloads: Array,
+        files: Array,
     ) -> Result<(), JsValue>;
 
     #[wasm_bindgen(catch)]
@@ -79,6 +87,16 @@ impl Backend for IndexedDb {
         }))
     }
 
+    fn read_metadata(&self, handle: SaveHandle) -> Result<Pending<SaveMetadata>, Error> {
+        let backend = self.clone();
+        Ok(submit(async move {
+            let value = read_metadata(&backend.database, &backend.collection, &key(handle))
+                .await
+                .map_err(browser_error)?;
+            decode_metadata(value)
+        }))
+    }
+
     fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {
         let backend = self.clone();
         Ok(submit(async move {
@@ -106,7 +124,7 @@ impl IndexedDb {
                 .map(|record| record.payload.len())
                 .sum(),
         };
-        let metadata = serde_json::to_string(&Write {
+        let changes = serde_json::to_string(&Write {
             expected: bundle.expected_generation.to_string(),
             manifest: bundle
                 .manifest
@@ -150,12 +168,24 @@ impl IndexedDb {
             .into_iter()
             .map(|record| Uint8Array::from(record.payload.as_slice()))
             .collect();
+        let files = bundle
+            .metadata
+            .0
+            .into_iter()
+            .map(|(name, payload)| {
+                let file = Array::new();
+                file.push(&JsValue::from_str(&name));
+                file.push(&Uint8Array::from(payload.as_slice()));
+                file
+            })
+            .collect();
         commit_save(
             &self.database,
             &self.collection,
             &key(handle),
-            &metadata,
+            &changes,
             payloads,
+            files,
         )
         .await
         .map_err(browser_error)?;
@@ -226,6 +256,21 @@ fn decode_list(value: JsValue) -> Result<Vec<SaveInfo>, Error> {
     }
     saves.sort_unstable_by_key(|save| save.handle);
     Ok(saves)
+}
+
+fn decode_metadata(value: JsValue) -> Result<SaveMetadata, Error> {
+    let rows = value.dyn_into::<Array>().map_err(|_| Error::Format)?;
+    let mut metadata = SaveMetadata::default();
+    for row in rows.iter() {
+        let row = row.dyn_into::<Array>().map_err(|_| Error::Format)?;
+        let name = row.get(0).as_string().ok_or(Error::Format)?;
+        let payload = row
+            .get(1)
+            .dyn_into::<Uint8Array>()
+            .map_err(|_| Error::Format)?;
+        metadata.0.insert(name, payload.to_vec());
+    }
+    Ok(metadata)
 }
 
 fn decode_save(value: JsValue) -> Result<StoredSave, Error> {

@@ -7,3 +7,12 @@ UPDATE meta SET generation = sqlc.arg(next_generation),
         THEN CAST(round(unixepoch('subsec') * 1000) AS INTEGER)
         ELSE created_at_ms END
 WHERE singleton = 1;
+
+-- name: ReadSaveMetadata :many
+SELECT name, payload FROM save_metadata ORDER BY name;
+
+-- name: ClearSaveMetadata :exec
+DELETE FROM save_metadata;
+
+-- name: InsertSaveMetadata :exec
+INSERT INTO save_metadata (name, payload) VALUES (?, ?);

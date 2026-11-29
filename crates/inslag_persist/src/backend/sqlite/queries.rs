@@ -138,6 +138,175 @@ impl<'a> AdvanceGenerationBuilder<'a, (i64,)> {
         AdvanceGeneration { next_generation }
     }
 }
+pub struct ReadSaveMetadataRow {
+    pub name: String,
+    pub payload: Vec<u8>,
+}
+impl ReadSaveMetadataRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            name: row.get(0)?,
+            payload: row.get(1)?,
+        })
+    }
+}
+pub struct ReadSaveMetadata;
+impl ReadSaveMetadata {
+    pub const QUERY: &'static str = r"SELECT name, payload FROM save_metadata ORDER BY name";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl ReadSaveMetadata {
+    pub fn query_many(
+        &self,
+        client: &impl RusqliteClient,
+    ) -> rusqlite::Result<Vec<ReadSaveMetadataRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), ReadSaveMetadataRow::from_row)?
+            .collect()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn impl RusqliteClient,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        ()
+    }
+}
+impl ReadSaveMetadata {
+    pub const fn builder() -> ReadSaveMetadataBuilder<'static, ()> {
+        ReadSaveMetadataBuilder {
+            fields: (),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct ReadSaveMetadataBuilder<'a, Fields = ()> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ReadSaveMetadataBuilder<'a, ()> {
+    pub fn build(self) -> ReadSaveMetadata {
+        let () = self.fields;
+        ReadSaveMetadata {}
+    }
+}
+pub struct ClearSaveMetadataRow {}
+impl ClearSaveMetadataRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {})
+    }
+}
+pub struct ClearSaveMetadata;
+impl ClearSaveMetadata {
+    pub const QUERY: &'static str = r"DELETE FROM save_metadata";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl ClearSaveMetadata {
+    pub fn execute(&self, client: &impl RusqliteClient) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn impl RusqliteClient,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        ()
+    }
+}
+impl ClearSaveMetadata {
+    pub const fn builder() -> ClearSaveMetadataBuilder<'static, ()> {
+        ClearSaveMetadataBuilder {
+            fields: (),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct ClearSaveMetadataBuilder<'a, Fields = ()> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ClearSaveMetadataBuilder<'a, ()> {
+    pub fn build(self) -> ClearSaveMetadata {
+        let () = self.fields;
+        ClearSaveMetadata {}
+    }
+}
+pub struct InsertSaveMetadataRow {}
+impl InsertSaveMetadataRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {})
+    }
+}
+pub struct InsertSaveMetadata<'a> {
+    name: &'a str,
+    payload: &'a [u8],
+}
+impl<'a> InsertSaveMetadata<'a> {
+    pub const QUERY: &'static str = r"INSERT INTO save_metadata (name, payload) VALUES (?, ?)";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> InsertSaveMetadata<'a> {
+    pub fn execute(&self, client: &impl RusqliteClient) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn impl RusqliteClient,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.name, self.payload)
+    }
+}
+impl<'a> InsertSaveMetadata<'a> {
+    pub const fn builder() -> InsertSaveMetadataBuilder<'a, ((), ())> {
+        InsertSaveMetadataBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct InsertSaveMetadataBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, Payload> InsertSaveMetadataBuilder<'a, ((), Payload)> {
+    pub fn name(self, name: &'a str) -> InsertSaveMetadataBuilder<'a, (&'a str, Payload)> {
+        let ((), payload) = self.fields;
+        let _phantom = self._phantom;
+        InsertSaveMetadataBuilder {
+            fields: (name, payload),
+            _phantom,
+        }
+    }
+}
+impl<'a, Name> InsertSaveMetadataBuilder<'a, (Name, ())> {
+    pub fn payload(self, payload: &'a [u8]) -> InsertSaveMetadataBuilder<'a, (Name, &'a [u8])> {
+        let (name, ()) = self.fields;
+        let _phantom = self._phantom;
+        InsertSaveMetadataBuilder {
+            fields: (name, payload),
+            _phantom,
+        }
+    }
+}
+impl<'a> InsertSaveMetadataBuilder<'a, (&'a str, &'a [u8])> {
+    pub fn build(self) -> InsertSaveMetadata<'a> {
+        let (name, payload) = self.fields;
+        InsertSaveMetadata { name, payload }
+    }
+}
 pub struct ReadManifestRow {
     pub key: String,
     pub kind: i64,

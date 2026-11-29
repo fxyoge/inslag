@@ -1,6 +1,6 @@
-const VERSION = 1;
+const VERSION = 2;
 const MAX_GENERATION = (1n << 64n) - 1n;
-const STORES = ["saves", "entities", "records"];
+const STORES = ["saves", "entities", "records", "metadata"];
 
 function saveError(name, message, properties) {
     return Object.assign(new Error(message), { name }, properties);
@@ -14,15 +14,18 @@ function openDatabase(name) {
             blocked = true;
             reject(new DOMException("Save database upgrade is blocked by another tab", "InvalidStateError"));
         };
-        request.onupgradeneeded = () => {
+        request.onupgradeneeded = (event) => {
             if (blocked) {
                 request.transaction.abort();
                 return;
             }
             const db = request.result;
-            db.createObjectStore("saves").createIndex("collection", "collection");
-            db.createObjectStore("entities");
-            db.createObjectStore("records").createIndex("target", "targets", { multiEntry: true });
+            if (event.oldVersion === 0) {
+                db.createObjectStore("saves").createIndex("collection", "collection");
+                db.createObjectStore("entities");
+                db.createObjectStore("records").createIndex("target", "targets", { multiEntry: true });
+            }
+            db.createObjectStore("metadata");
         };
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
@@ -111,7 +114,7 @@ export async function list_saves(database, collection) {
 }
 
 export async function read_save(database, collection, handle) {
-    return transaction(database, STORES, "readonly", function* (tx) {
+    return transaction(database, ["saves", "entities", "records"], "readonly", function* (tx) {
         const slot = [collection, handle];
         const entry = yield tx.objectStore("saves").get(slot);
         if (entry === undefined) throw saveError("SaveNotFound", "Save does not exist");
@@ -131,6 +134,17 @@ export async function read_save(database, collection, handle) {
     });
 }
 
+export async function read_metadata(database, collection, handle) {
+    return transaction(database, ["saves", "metadata"], "readonly", function* (tx) {
+        const slot = [collection, handle];
+        if ((yield tx.objectStore("saves").getKey(slot)) === undefined) {
+            throw saveError("SaveNotFound", "Save does not exist");
+        }
+        const rows = yield tx.objectStore("metadata").getAll(prefixed(slot));
+        return rows.map(({ name, payload }) => [name, payload]);
+    });
+}
+
 export async function delete_save(database, collection, handle) {
     return transaction(database, STORES, "readwrite", function* (tx) {
         const slot = [collection, handle];
@@ -141,12 +155,13 @@ export async function delete_save(database, collection, handle) {
         const range = prefixed(slot);
         tx.objectStore("records").delete(range);
         tx.objectStore("entities").delete(range);
+        tx.objectStore("metadata").delete(range);
         saves.delete(slot);
     });
 }
 
-export async function commit_save(database, collection, handle, metadata, payloads) {
-    const change = JSON.parse(metadata);
+export async function commit_save(database, collection, handle, changes, payloads, files) {
+    const change = JSON.parse(changes);
     return transaction(database, STORES, "readwrite", function* (tx, check) {
         const saves = tx.objectStore("saves");
         const entities = tx.objectStore("entities");
@@ -208,6 +223,11 @@ export async function commit_save(database, collection, handle, metadata, payloa
                     throw saveError("SaveInvalidData", "Cannot delete a referenced entity");
                 }
             });
+        }
+        const metadata = tx.objectStore("metadata");
+        metadata.delete(prefixed(slot));
+        for (const [name, payload] of files) {
+            metadata.put({ name, payload }, [...slot, name]);
         }
         saves.put({
             collection,

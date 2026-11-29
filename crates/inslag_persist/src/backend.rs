@@ -1,4 +1,4 @@
-use crate::{Error, SaveHandle, SaveInfo, SaveStats};
+use crate::{Error, SaveHandle, SaveInfo, SaveMetadata, SaveStats};
 use bevy_ecs::prelude::Resource;
 use std::{
     collections::BTreeMap,
@@ -61,6 +61,7 @@ pub(crate) struct SaveBundle {
     pub(crate) removed_entities: Vec<i64>,
     pub(crate) entity_count: usize,
     pub(crate) batch: Batch,
+    pub(crate) metadata: SaveMetadata,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,6 +82,7 @@ trait Backend: Send + Sync {
     fn commit(&self, handle: SaveHandle, bundle: SaveBundle) -> Result<Pending<SaveStats>, Error>;
     fn read(&self, handle: SaveHandle) -> Result<Pending<StoredSave>, Error>;
     fn list(&self) -> Result<Pending<Vec<SaveInfo>>, Error>;
+    fn read_metadata(&self, handle: SaveHandle) -> Result<Pending<SaveMetadata>, Error>;
     fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error>;
 }
 
@@ -125,6 +127,10 @@ impl Storage {
 
     pub(crate) fn list(&self) -> Result<Pending<Vec<SaveInfo>>, Error> {
         self.0.list()
+    }
+
+    pub(crate) fn read_metadata(&self, handle: SaveHandle) -> Result<Pending<SaveMetadata>, Error> {
+        self.0.read_metadata(handle)
     }
 
     pub(crate) fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {

@@ -1,5 +1,5 @@
 use crate::{
-    Error, SaveHandle, SaveInfo, SaveStats,
+    Error, SaveHandle, SaveInfo, SaveMetadata, SaveStats,
     backend::{Pending, Storage, StoredSave},
     storage::{self, SaveMode, Saving},
 };
@@ -38,6 +38,7 @@ pub struct SaveSettings {
 #[derive(Message, Clone, Copy, Debug)]
 pub enum SaveRequest {
     List,
+    ReadMetadata(SaveHandle),
     New,
     Load(SaveHandle),
     Save,
@@ -49,6 +50,10 @@ pub enum SaveRequest {
 #[derive(Message, Clone, Debug)]
 pub enum SaveCompleted {
     List(Result<Vec<SaveInfo>, Arc<Error>>),
+    ReadMetadata {
+        handle: SaveHandle,
+        result: Result<SaveMetadata, Arc<Error>>,
+    },
     New(Result<SaveHandle, Arc<Error>>),
     Load {
         handle: SaveHandle,
@@ -132,6 +137,7 @@ struct WriteRequest {
 pub(crate) struct SaveSession {
     operation: Option<Operation>,
     listing: Option<Pending<Vec<SaveInfo>>>,
+    metadata_reads: Vec<(SaveHandle, Pending<SaveMetadata>)>,
     deadline: Duration,
     interval: Option<Duration>,
     enabled: bool,
@@ -142,6 +148,7 @@ impl Default for SaveSession {
         Self {
             operation: None,
             listing: None,
+            metadata_reads: Vec::new(),
             deadline: Duration::MAX,
             interval: None,
             enabled: true,
@@ -181,6 +188,7 @@ pub(crate) fn has_work(
 ) -> bool {
     session.operation.is_some()
         || session.listing.is_some()
+        || !session.metadata_reads.is_empty()
         || (status.can_save() && elapsed(time.as_deref()) >= session.deadline)
 }
 
@@ -194,8 +202,19 @@ pub(crate) fn process(world: &mut World, mut cursor: Local<MessageCursor<SaveReq
     if list_claimed {
         poll_list(world);
     }
+    if !world.resource::<SaveSession>().metadata_reads.is_empty() {
+        poll_metadata(world);
+    }
     for request in requests {
-        if matches!(request, SaveRequest::List) {
+        if let SaveRequest::ReadMetadata(handle) = request {
+            match world.resource::<Storage>().read_metadata(handle) {
+                Ok(pending) => world
+                    .resource_mut::<SaveSession>()
+                    .metadata_reads
+                    .push((handle, pending)),
+                Err(error) => reject(world, request, error),
+            }
+        } else if matches!(request, SaveRequest::List) {
             if list_claimed {
                 reject(world, request, Error::Busy);
             } else {
@@ -282,7 +301,7 @@ fn handle_request(world: &mut World, request: SaveRequest) {
             }
             Err(error) => reject(world, request, error),
         },
-        SaveRequest::List => unreachable!(),
+        SaveRequest::List | SaveRequest::ReadMetadata(_) => unreachable!(),
     }
 }
 
@@ -328,6 +347,21 @@ fn poll_list(world: &mut World) {
     }
 }
 
+fn poll_metadata(world: &mut World) {
+    world.resource_scope(|world, mut session: Mut<SaveSession>| {
+        session.metadata_reads.retain_mut(|(handle, pending)| {
+            let Some(result) = pending.poll() else {
+                return true;
+            };
+            world.write_message(SaveCompleted::ReadMetadata {
+                handle: *handle,
+                result: result.map_err(Arc::new),
+            });
+            false
+        });
+    });
+}
+
 fn start_list(world: &mut World) {
     match world.resource::<Storage>().list() {
         Ok(pending) => world.resource_mut::<SaveSession>().listing = Some(pending),
@@ -339,6 +373,10 @@ fn reject(world: &mut World, request: SaveRequest, error: Error) {
     let error = Arc::new(error);
     let completion = match request {
         SaveRequest::List => SaveCompleted::List(Err(error)),
+        SaveRequest::ReadMetadata(handle) => SaveCompleted::ReadMetadata {
+            handle,
+            result: Err(error),
+        },
         SaveRequest::New => SaveCompleted::New(Err(error)),
         SaveRequest::Load(handle) => SaveCompleted::Load {
             handle,
@@ -404,6 +442,9 @@ fn start_write(
     if !ready(world) {
         finish_save(world, Err(Error::NotReady), request);
         return None;
+    }
+    if allow_preparation {
+        world.resource_mut::<SaveMetadata>().0.clear();
     }
     if allow_preparation
         && world
