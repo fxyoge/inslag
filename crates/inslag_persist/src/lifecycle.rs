@@ -41,7 +41,7 @@ pub enum SaveRequest {
     New,
     Load(SaveHandle),
     Save,
-    SaveAs,
+    SaveAsNew,
     Close,
     Delete(SaveHandle),
 }
@@ -58,7 +58,7 @@ pub enum SaveCompleted {
         automatic: bool,
         result: Result<SaveStats, Arc<Error>>,
     },
-    SaveAs(Result<(SaveHandle, SaveStats), Arc<Error>>),
+    SaveAsNew(Result<(SaveHandle, SaveStats), Arc<Error>>),
     Close(Result<(), Arc<Error>>),
     Delete {
         handle: SaveHandle,
@@ -243,7 +243,7 @@ fn handle_request(world: &mut World, request: SaveRequest) {
             world.resource_mut::<SaveSession>().operation = Some(operation);
             advance(world);
         }
-        SaveRequest::Save | SaveRequest::SaveAs | SaveRequest::Close if active.is_none() => {
+        SaveRequest::Save | SaveRequest::SaveAsNew | SaveRequest::Close if active.is_none() => {
             reject(world, request, Error::Closed);
         }
         SaveRequest::Save => start_save(
@@ -254,12 +254,12 @@ fn handle_request(world: &mut World, request: SaveRequest) {
                 automatic: false,
             },
         ),
-        SaveRequest::SaveAs => match fresh_handle() {
+        SaveRequest::SaveAsNew => match fresh_handle() {
             Ok(handle) => start_save(
                 world,
                 WriteRequest {
                     handle,
-                    mode: SaveMode::SaveAs,
+                    mode: SaveMode::SaveAsNew,
                     automatic: false,
                 },
             ),
@@ -348,7 +348,7 @@ fn reject(world: &mut World, request: SaveRequest, error: Error) {
             automatic: false,
             result: Err(error),
         },
-        SaveRequest::SaveAs => SaveCompleted::SaveAs(Err(error)),
+        SaveRequest::SaveAsNew => SaveCompleted::SaveAsNew(Err(error)),
         SaveRequest::Close => SaveCompleted::Close(Err(error)),
         SaveRequest::Delete(handle) => SaveCompleted::Delete {
             handle,
@@ -469,7 +469,9 @@ fn finish_save(world: &mut World, result: Result<SaveStats, Error>, request: Wri
             automatic: request.automatic,
             result,
         },
-        SaveMode::SaveAs => SaveCompleted::SaveAs(result.map(|stats| (request.handle, stats))),
+        SaveMode::SaveAsNew => {
+            SaveCompleted::SaveAsNew(result.map(|stats| (request.handle, stats)))
+        }
     };
     world.write_message(completion);
 }

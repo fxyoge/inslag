@@ -16,7 +16,7 @@ use std::{
 pub(crate) trait Requests {
     fn request(&mut self, request: SaveRequest) -> SaveCompleted;
     fn save_request(&mut self) -> Result<SaveStats, Arc<Error>>;
-    fn save_as_request(&mut self) -> Result<(SaveHandle, SaveStats), Arc<Error>>;
+    fn save_as_new_request(&mut self) -> Result<(SaveHandle, SaveStats), Arc<Error>>;
     fn load_request(&mut self, handle: SaveHandle) -> Result<(), Arc<Error>>;
     fn new_request(&mut self) -> SaveHandle;
     fn close_request(&mut self);
@@ -53,9 +53,9 @@ impl Requests for App {
         }
     }
 
-    fn save_as_request(&mut self) -> Result<(SaveHandle, SaveStats), Arc<Error>> {
-        match self.request(SaveRequest::SaveAs) {
-            SaveCompleted::SaveAs(result) => result,
+    fn save_as_new_request(&mut self) -> Result<(SaveHandle, SaveStats), Arc<Error>> {
+        match self.request(SaveRequest::SaveAsNew) {
+            SaveCompleted::SaveAsNew(result) => result,
             other => panic!("unexpected completion: {other:?}"),
         }
     }

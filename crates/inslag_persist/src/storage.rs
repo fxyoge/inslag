@@ -90,7 +90,7 @@ pub(crate) struct Saving {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveMode {
     Current,
-    SaveAs,
+    SaveAsNew,
 }
 
 pub(crate) fn begin_save(
@@ -142,13 +142,13 @@ fn capture(
     mode: SaveMode,
 ) -> Result<SaveBundle, Error> {
     let generation = registry.generation.ok_or(Error::Closed)?;
-    let save_as = mode == SaveMode::SaveAs;
+    let save_as_new = mode == SaveMode::SaveAsNew;
     registry.started = true;
     for entry in &mut registry.entries {
         entry.codec.reconcile(world);
     }
     let mut batch = Batch::default();
-    let baseline = registry.baseline && !save_as;
+    let baseline = registry.baseline && !save_as_new;
     entity::saving(world.resource::<Identities>().entries.clone(), || {
         let mut contexts = Vec::new();
         for entry in &mut registry.entries {
@@ -156,7 +156,7 @@ fn capture(
         }
         Ok::<_, Error>(())
     })?;
-    if save_as {
+    if save_as_new {
         batch.deletes.clear();
     }
     let ids = world.resource::<Identities>();
@@ -173,13 +173,13 @@ fn capture(
             .collect()
     };
     Ok(SaveBundle {
-        expected_generation: if save_as { 0 } else { generation },
+        expected_generation: if save_as_new { 0 } else { generation },
         manifest: registry
             .entries
             .iter()
             .map(|entry| (entry.key.to_owned(), entry.role))
             .collect(),
-        mode: if save_as {
+        mode: if save_as_new {
             WriteMode::ReplaceRecords
         } else if registry.rewrite_manifest {
             WriteMode::ReplaceAll
@@ -189,7 +189,7 @@ fn capture(
             WriteMode::ReplaceRecords
         },
         added_entities,
-        removed_entities: if save_as {
+        removed_entities: if save_as_new {
             Vec::new()
         } else {
             ids.removed

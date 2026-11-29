@@ -473,7 +473,7 @@ fn deleting_a_closed_save_removes_its_file_without_touching_the_active_save() {
 
 #[cfg(unix)]
 #[test]
-fn save_as_recovers_the_live_world_after_another_app_deletes_the_database() {
+fn save_as_new_recovers_the_live_world_after_another_app_deletes_the_database() {
     let directory = tempfile::tempdir().unwrap();
     let mut writer = app(directory.path());
     let handle = writer.new_request();
@@ -494,7 +494,7 @@ fn save_as_recovers_the_live_world_after_another_app_deletes_the_database() {
     assert_eq!(writer.world().resource::<Counter>().0, 42);
     assert!(writer.list_request().unwrap().is_empty());
 
-    let (replacement, stats) = writer.save_as_request().unwrap();
+    let (replacement, stats) = writer.save_as_new_request().unwrap();
     assert_ne!(replacement, handle);
     assert_eq!(stats.generation, 1);
     assert_eq!(
@@ -519,7 +519,7 @@ struct DirtyValue(u64);
 struct ChangedValue(u64);
 
 #[test]
-fn save_as_copies_unchanged_dirty_components_and_switches_only_after_commit() {
+fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = app(directory.path());
     app.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
@@ -533,7 +533,7 @@ fn save_as_copies_unchanged_dirty_components_and_switches_only_after_commit() {
     app.world_mut().despawn(remove);
     app.add_systems(PrepareSave, |mut counter: ResMut<Counter>| counter.0 = 89);
 
-    app.world_mut().write_message(SaveRequest::SaveAs);
+    app.world_mut().write_message(SaveRequest::SaveAsNew);
     app.update();
     let status = app.world().resource::<SaveStatus>();
     assert_eq!(status.handle(), Some(original));
@@ -573,19 +573,19 @@ fn save_as_copies_unchanged_dirty_components_and_switches_only_after_commit() {
 }
 
 #[test]
-fn failed_save_as_keeps_the_live_world_and_original_handle() {
+fn failed_save_as_new_keeps_the_live_world_and_original_handle() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("saves");
     std::fs::write(&path, b"not a directory").unwrap();
     let mut app = app(&path);
     assert!(
-        app.save_as_request()
+        app.save_as_new_request()
             .is_err_and(|error| matches!(*error, Error::Closed))
     );
     let original = app.new_request();
     app.world_mut().resource_mut::<Counter>().0 = 17;
     assert!(
-        app.save_as_request()
+        app.save_as_new_request()
             .is_err_and(|error| matches!(*error, Error::Io(_)))
     );
     assert_eq!(
