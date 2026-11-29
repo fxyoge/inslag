@@ -1,0 +1,59 @@
+warning: `HostPlugin` registers `feature::Cache`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:66:9
+   |
+LL |         HostApp::init_resource::<Alias>(app);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: register `Cache` in `feature::FeaturePlugin`
+   = note: `#[warn(bevy_plugin_registration_ownership)]` on by default
+
+warning: `HostPlugin` registers `feature::Frame`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:67:13
+   |
+LL |         app.add_message::<Frame>();
+   |             ^^^^^^^^^^^
+   |
+   = help: register `Frame` in `feature::FeaturePlugin`
+
+warning: `HostPlugin` registers `feature::Signal`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:68:9
+   |
+LL |         StateTreeExt::add_state_tree_event::<Signal>(app);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: register `Signal` in `feature::FeaturePlugin`
+
+warning: `HostPlugin` registers `feature::Refresh`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:69:13
+   |
+LL |         app.add_state_tree_effect::<Refresh>("feature.refresh");
+   |             ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: register `Refresh` in `feature::FeaturePlugin`
+
+warning: `HostPlugin` registers `feature::Job`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:71:14
+   |
+LL |             .add_state_tree_activity(Activity::<Job>::new("feature.job"));
+   |              ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: register `Job` in `feature::FeaturePlugin`
+
+warning: `HostPlugin` registers `feature::Binding`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:72:13
+   |
+LL |         app.add_state_tree_global_binding::<Binding, _, _>("feature.binding", || 0);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: register `Binding` in `feature::FeaturePlugin`
+
+warning: `HostPlugin` registers `feature::observe`; only plugins in `feature` should register it
+  --> $DIR/registrations.rs:75:29
+   |
+LL |         render.add_observer(observe);
+   |                             ^^^^^^^
+   |
+   = help: register `observe` in `feature::FeaturePlugin`
+
+warning: 7 warnings emitted
+

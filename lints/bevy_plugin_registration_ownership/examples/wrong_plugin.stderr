@@ -1,0 +1,12 @@
+warning: `a::PluginA` registers `a::b::tick`; only plugins in `a::b` should register it
+  --> $DIR/wrong_plugin.rs:15:45
+   |
+LL |             app.add_systems(Update, (local, update).chain().run_if(b::ready));
+   |                                             ^^^^^^
+   |
+   = help: register `tick` in `a::b::PluginB`
+   = help: if `tick` is a system that belongs to `a` rather than `a::b`, move its definition to `a`
+   = note: `#[warn(bevy_plugin_registration_ownership)]` on by default
+
+warning: 1 warning emitted
+

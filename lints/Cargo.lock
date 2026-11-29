@@ -569,6 +569,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_plugin_registration_ownership"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "dylint_linting",
+ "dylint_testing",
+ "inslag_state_tree",
+]
+
+[[package]]
 name = "bevy_ptr"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

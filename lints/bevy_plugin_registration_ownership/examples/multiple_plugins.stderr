@@ -1,0 +1,12 @@
+warning: `a::PluginA` registers `a::b::tick`; only plugins in `a::b` should register it
+  --> $DIR/multiple_plugins.rs:14:43
+   |
+LL |             App::add_systems(app, Update, b::tick);
+   |                                           ^^^^^^^
+   |
+   = help: register `tick` in `a::b::PluginB` or `a::b::PluginExtra`
+   = help: if `tick` is a system that belongs to `a` rather than `a::b`, move its definition to `a`
+   = note: `#[warn(bevy_plugin_registration_ownership)]` on by default
+
+warning: 1 warning emitted
+

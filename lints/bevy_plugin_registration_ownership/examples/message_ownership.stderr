@@ -1,0 +1,12 @@
+warning: `host::HostPlugin` registers `feature::Frame`; only plugins in `feature` should register it
+  --> $DIR/message_ownership.rs:26:17
+   |
+LL |             app.add_message::<feature::Frame>();
+   |                 ^^^^^^^^^^^
+   |
+   = help: register `Frame` in `feature::FeaturePlugin`
+   = help: if `Frame` is a message that belongs to `host` rather than `feature`, move its definition to `host`
+   = note: `#[warn(bevy_plugin_registration_ownership)]` on by default
+
+warning: 1 warning emitted
+
