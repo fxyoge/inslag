@@ -29,6 +29,9 @@ extern "C" {
         metadata: &str,
         payloads: Array,
     ) -> Result<(), JsValue>;
+
+    #[wasm_bindgen(catch)]
+    async fn delete_save(database: &str, collection: &str, handle: &str) -> Result<(), JsValue>;
 }
 
 impl SavePlugin {
@@ -73,6 +76,15 @@ impl Backend for IndexedDb {
                 .await
                 .map_err(browser_error)?;
             decode_list(value)
+        }))
+    }
+
+    fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {
+        let backend = self.clone();
+        Ok(submit(async move {
+            delete_save(&backend.database, &backend.collection, &key(handle))
+                .await
+                .map_err(browser_error)
         }))
     }
 }

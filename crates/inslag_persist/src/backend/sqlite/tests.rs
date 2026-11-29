@@ -218,6 +218,28 @@ fn aborted_first_commit_does_not_publish_creation_metadata() {
     assert!(saves[0].created_at > UNIX_EPOCH);
 }
 
+#[test]
+fn deletion_cleans_sidecars_only_after_removing_the_database() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut collection = Collection {
+        directory: directory.path().into(),
+        database: None,
+    };
+    let path = save_path(directory.path(), HANDLE);
+    let sidecar = path.with_extension("sqlite-wal");
+    fs::create_dir(&path).unwrap();
+    fs::write(&sidecar, b"keep if deletion fails").unwrap();
+    assert!(matches!(collection.delete(HANDLE), Err(Error::Io(_))));
+    assert!(path.is_dir());
+    assert!(sidecar.exists());
+
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, b"database").unwrap();
+    collection.delete(HANDLE).unwrap();
+    assert!(!path.exists());
+    assert!(!sidecar.exists());
+}
+
 fn complete<T>(pending: &mut Pending<T>) -> Result<T, Error> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

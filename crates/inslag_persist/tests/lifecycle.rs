@@ -436,6 +436,65 @@ fn resaving_preserves_the_creation_timestamp() {
     );
 }
 
+#[test]
+fn deleting_a_closed_save_removes_its_file_without_touching_the_active_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = app(directory.path());
+    let deleted = app.new_request();
+    app.save_request().unwrap();
+    let path = only_file(directory.path());
+    assert!(
+        app.delete_request(deleted)
+            .is_err_and(|error| matches!(*error, Error::AlreadyOpen))
+    );
+    assert!(path.exists());
+    app.close_request();
+    let active = app.new_request();
+    app.world_mut().resource_mut::<Counter>().0 = 42;
+
+    app.delete_request(deleted).unwrap();
+    assert!(!path.exists());
+    assert!(app.list_request().unwrap().is_empty());
+    assert!(
+        app.delete_request(deleted)
+            .is_err_and(|error| matches!(*error, Error::NotFound))
+    );
+    assert_eq!(app.world().resource::<SaveStatus>().handle(), Some(active));
+    assert_eq!(app.world().resource::<Counter>().0, 42);
+    app.save_request().unwrap();
+    app.close_request();
+    assert!(
+        app.load_request(deleted)
+            .is_err_and(|error| matches!(*error, Error::NotFound))
+    );
+    app.load_request(active).unwrap();
+    assert_eq!(app.world().resource::<Counter>().0, 42);
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_after_another_app_deletes_the_database_returns_not_found() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut writer = app(directory.path());
+    let handle = writer.new_request();
+    writer.save_request().unwrap();
+    let mut other = app(directory.path());
+    other.delete_request(handle).unwrap();
+
+    writer.world_mut().resource_mut::<Counter>().0 = 42;
+    assert!(
+        writer
+            .save_request()
+            .is_err_and(|error| matches!(*error, Error::NotFound))
+    );
+    assert_eq!(
+        writer.world().resource::<SaveStatus>().handle(),
+        Some(handle)
+    );
+    assert_eq!(writer.world().resource::<Counter>().0, 42);
+    assert!(writer.list_request().unwrap().is_empty());
+}
+
 #[derive(Component, Serialize, Deserialize)]
 struct DirtyValue(u64);
 
@@ -531,6 +590,11 @@ fn close_during_a_commit_is_busy_then_closes_without_writing_newer_edits() {
     app.world_mut().resource_mut::<Counter>().0 = 55;
     assert!(matches!(app.request(SaveRequest::Close),
         SaveCompleted::Close(Err(error)) if matches!(*error, Error::Busy)));
+    let handle = app.world().resource::<SaveStatus>().handle().unwrap();
+    assert!(
+        app.delete_request(handle)
+            .is_err_and(|error| matches!(*error, Error::Busy))
+    );
     assert!(app.world().resource::<SaveStatus>().is_saving());
     assert_eq!(app.world().resource::<Counter>().0, 55);
     connection.execute_batch("COMMIT").unwrap();

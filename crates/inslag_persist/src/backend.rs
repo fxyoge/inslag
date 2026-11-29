@@ -81,6 +81,7 @@ trait Backend: Send + Sync {
     fn commit(&self, handle: SaveHandle, bundle: SaveBundle) -> Result<Pending<SaveStats>, Error>;
     fn read(&self, handle: SaveHandle) -> Result<Pending<StoredSave>, Error>;
     fn list(&self) -> Result<Pending<Vec<SaveInfo>>, Error>;
+    fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error>;
 }
 
 pub(crate) struct Pending<T>(Mutex<Receiver<Result<T, Error>>>);
@@ -124,5 +125,9 @@ impl Storage {
 
     pub(crate) fn list(&self) -> Result<Pending<Vec<SaveInfo>>, Error> {
         self.0.list()
+    }
+
+    pub(crate) fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {
+        self.0.delete(handle)
     }
 }

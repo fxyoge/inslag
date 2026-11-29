@@ -42,6 +42,7 @@ pub enum SaveRequest {
     Load(SaveHandle),
     Save,
     Close,
+    Delete(SaveHandle),
 }
 
 #[derive(Message, Clone, Debug)]
@@ -57,6 +58,10 @@ pub enum SaveCompleted {
         result: Result<SaveStats, Arc<Error>>,
     },
     Close(Result<(), Arc<Error>>),
+    Delete {
+        handle: SaveHandle,
+        result: Result<(), Arc<Error>>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +116,7 @@ enum Operation {
     Load(SaveHandle, Read),
     Prepare(SaveHandle, bool),
     Write(Saving, bool),
+    Delete(SaveHandle, Pending<()>),
 }
 
 #[derive(Resource)]
@@ -232,6 +238,16 @@ fn handle_request(world: &mut World, request: SaveRequest) {
             world.run_schedule(SaveClosed);
             world.write_message(SaveCompleted::Close(Ok(())));
         }
+        SaveRequest::Delete(handle) if active == Some(handle) => {
+            reject(world, request, Error::AlreadyOpen);
+        }
+        SaveRequest::Delete(handle) => match world.resource::<Storage>().delete(handle) {
+            Ok(pending) => {
+                world.resource_mut::<SaveSession>().operation =
+                    Some(Operation::Delete(handle, pending));
+            }
+            Err(error) => reject(world, request, error),
+        },
         SaveRequest::List => unreachable!(),
     }
 }
@@ -254,6 +270,16 @@ fn advance(world: &mut World) {
                 None
             }
             None => Some(Operation::Write(saving, automatic)),
+        },
+        Some(Operation::Delete(handle, mut pending)) => match pending.poll() {
+            Some(result) => {
+                world.write_message(SaveCompleted::Delete {
+                    handle,
+                    result: result.map_err(Arc::new),
+                });
+                None
+            }
+            None => Some(Operation::Delete(handle, pending)),
         },
         pending => pending,
     };
@@ -289,6 +315,10 @@ fn reject(world: &mut World, request: SaveRequest, error: Error) {
             result: Err(error),
         },
         SaveRequest::Close => SaveCompleted::Close(Err(error)),
+        SaveRequest::Delete(handle) => SaveCompleted::Delete {
+            handle,
+            result: Err(error),
+        },
     };
     world.write_message(completion);
 }

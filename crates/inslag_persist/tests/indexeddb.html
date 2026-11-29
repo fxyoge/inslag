@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>IndexedDB save tests</title>
+<output id="result">running</output>
+<script type="module">
+import { commit_save, delete_save, list_saves, read_save } from "../src/backend/indexeddb.js";
+
+const database = `inslag-test-${crypto.randomUUID()}`;
+const first = "00000000000000000000000000000001";
+const second = "00000000000000000000000000000002";
+const result = document.querySelector("#result");
+
+function assert(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+async function missing(operation) {
+    try {
+        await operation;
+    } catch (error) {
+        if (error.name === "SaveNotFound") return;
+        throw error;
+    }
+    throw new Error("Expected SaveNotFound");
+}
+
+function write(collection, handle, expected = "0", populated = true) {
+    return commit_save(database, collection, handle, JSON.stringify({
+        expected,
+        manifest: [["test", 1]],
+        replace: false,
+        rewrite: false,
+        added: populated ? ["1"] : [],
+        removed: [],
+        deletes: [],
+        upserts: populated ? [["1", "test", []]] : [],
+    }), populated ? [new Uint8Array([42])] : []);
+}
+
+try {
+    await write("office", first);
+    await write("office", second);
+    await write("other", first);
+    await delete_save(database, "office", first);
+
+    await missing(read_save(database, "office", first));
+    await missing(delete_save(database, "office", first));
+    await missing(write("office", first, "1", false));
+    const listed = JSON.parse(await list_saves(database, "office"));
+    assert(listed.length === 1 && listed[0][0] === second, "Deleted handle is still listed");
+    for (const [collection, handle] of [["office", second], ["other", first]]) {
+        const [, payloads] = await read_save(database, collection, handle);
+        assert(payloads[0][0] === 42, "Another save was changed");
+    }
+
+    await write("office", first, "0", false);
+    const [metadata, payloads] = await read_save(database, "office", first);
+    assert(JSON.parse(metadata).entities.length === 0 && payloads.length === 0, "Orphaned data");
+    result.textContent = "passed";
+} catch (error) {
+    result.textContent = error.stack;
+} finally {
+    indexedDB.deleteDatabase(database);
+}
+</script>

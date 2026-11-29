@@ -131,6 +131,20 @@ export async function read_save(database, collection, handle) {
     });
 }
 
+export async function delete_save(database, collection, handle) {
+    return transaction(database, STORES, "readwrite", function* (tx) {
+        const slot = [collection, handle];
+        const saves = tx.objectStore("saves");
+        if ((yield saves.getKey(slot)) === undefined) {
+            throw saveError("SaveNotFound", "Save does not exist");
+        }
+        const range = prefixed(slot);
+        tx.objectStore("records").delete(range);
+        tx.objectStore("entities").delete(range);
+        saves.delete(slot);
+    });
+}
+
 export async function commit_save(database, collection, handle, metadata, payloads) {
     const change = JSON.parse(metadata);
     return transaction(database, STORES, "readwrite", function* (tx, check) {
@@ -139,6 +153,9 @@ export async function commit_save(database, collection, handle, metadata, payloa
         const records = tx.objectStore("records");
         const slot = [collection, handle];
         const entry = yield saves.get(slot);
+        if (entry === undefined && change.expected !== "0") {
+            throw saveError("SaveNotFound", "Save does not exist");
+        }
         const previous = entry === undefined ? "0" : header(entry).generation;
         if (previous !== change.expected) {
             throw saveError("SaveConflict", "Save generation changed", {

@@ -20,6 +20,7 @@ pub(crate) trait Requests {
     fn new_request(&mut self) -> SaveHandle;
     fn close_request(&mut self);
     fn list_request(&mut self) -> Result<Vec<SaveInfo>, Arc<Error>>;
+    fn delete_request(&mut self, handle: SaveHandle) -> Result<(), Arc<Error>>;
     fn reload(&mut self) -> Result<(), Arc<Error>>;
 }
 
@@ -78,6 +79,16 @@ impl Requests for App {
     fn list_request(&mut self) -> Result<Vec<SaveInfo>, Arc<Error>> {
         match self.request(SaveRequest::List) {
             SaveCompleted::List(result) => result,
+            other => panic!("unexpected completion: {other:?}"),
+        }
+    }
+
+    fn delete_request(&mut self, handle: SaveHandle) -> Result<(), Arc<Error>> {
+        match self.request(SaveRequest::Delete(handle)) {
+            SaveCompleted::Delete {
+                handle: deleted,
+                result,
+            } if deleted == handle => result,
             other => panic!("unexpected completion: {other:?}"),
         }
     }

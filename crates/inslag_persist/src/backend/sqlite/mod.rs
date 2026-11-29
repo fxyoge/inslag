@@ -111,6 +111,10 @@ impl Backend for Sqlite {
     fn list(&self) -> Result<Pending<Vec<SaveInfo>>, Error> {
         self.submit(|collection| list(&collection.directory))
     }
+
+    fn delete(&self, handle: SaveHandle) -> Result<Pending<()>, Error> {
+        self.submit(move |collection| collection.delete(handle))
+    }
 }
 
 impl Collection {
@@ -123,7 +127,7 @@ impl Collection {
             self.database = Some((
                 handle,
                 Database {
-                    path: self.directory.join(format!("{:032x}.sqlite", handle.0)),
+                    path: save_path(&self.directory, handle),
                     connection: None,
                     schema: schema::CURRENT,
                 },
@@ -131,6 +135,30 @@ impl Collection {
         }
         &mut self.database.as_mut().expect("selected database").1
     }
+
+    fn delete(&mut self, handle: SaveHandle) -> Result<(), Error> {
+        if self
+            .database
+            .as_ref()
+            .is_some_and(|(active, _)| *active == handle)
+        {
+            self.database = None;
+        }
+        let path = save_path(&self.directory, handle);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Err(Error::NotFound),
+            Err(error) => return Err(error.into()),
+        }
+        for extension in ["sqlite-wal", "sqlite-shm", "sqlite-journal"] {
+            let _ = fs::remove_file(path.with_extension(extension));
+        }
+        Ok(())
+    }
+}
+
+fn save_path(directory: &Path, handle: SaveHandle) -> PathBuf {
+    directory.join(format!("{:032x}.sqlite", handle.0))
 }
 
 fn list(directory: &Path) -> Result<Vec<SaveInfo>, Error> {
@@ -204,12 +232,15 @@ impl Database {
     }
 
     fn commit(&mut self, mut bundle: SaveBundle) -> Result<SaveStats, Error> {
+        let create = bundle.expected_generation == 0;
+        if !create {
+            self.require_file()?;
+        }
         // Dirty sets have hash order. Cluster writes to avoid bouncing between pages.
         bundle
             .batch
             .upserts
             .sort_unstable_by_key(|record| (record.owner, record.key));
-        let create = bundle.expected_generation == 0;
         let schema = self.schema;
         let transaction = self
             .connection(create)?
@@ -217,6 +248,9 @@ impl Database {
         schema.upgrade(&transaction, create)?;
         let previous = read_header(&transaction)?.generation;
         let expected = bundle.expected_generation;
+        if !create && previous == 0 {
+            return Err(Error::NotFound);
+        }
         if expected != previous as u64 {
             return Err(Error::Conflict {
                 expected,
@@ -252,11 +286,7 @@ impl Database {
     }
 
     fn read(&mut self) -> Result<StoredSave, Error> {
-        match fs::metadata(&self.path) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Err(Error::NotFound),
-            Err(error) => return Err(error.into()),
-            Ok(_) => {}
-        }
+        self.require_file()?;
         let schema = self.schema;
         let connection = self.connection(false)?;
         let transaction = connection.transaction()?;
@@ -273,6 +303,17 @@ impl Database {
         let save = read_save(&transaction)?;
         transaction.commit()?;
         Ok(save)
+    }
+
+    fn require_file(&mut self) -> Result<(), Error> {
+        match fs::metadata(&self.path) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                self.connection = None;
+                Err(Error::NotFound)
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
