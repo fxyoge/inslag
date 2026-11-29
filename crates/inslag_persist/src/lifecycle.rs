@@ -4,7 +4,7 @@ use crate::{
     storage::{self, SaveMode, Saving},
 };
 use bevy_ecs::{
-    message::MessageCursor,
+    message::{MessageCursor, MessageId},
     prelude::*,
     schedule::{ScheduleLabel, SystemSet},
 };
@@ -60,7 +60,7 @@ pub enum SaveCompleted {
         result: Result<(), Arc<Error>>,
     },
     Save {
-        automatic: bool,
+        request: Option<MessageId<SaveRequest>>,
         result: Result<SaveStats, Arc<Error>>,
     },
     SaveAsNew(Result<(SaveHandle, SaveStats), Arc<Error>>),
@@ -121,7 +121,6 @@ enum Read {
 enum Operation {
     New,
     Load(SaveHandle, Read),
-    Prepare(WriteRequest),
     Write(Saving, WriteRequest),
     Delete(SaveHandle, Pending<()>),
 }
@@ -130,7 +129,7 @@ enum Operation {
 struct WriteRequest {
     handle: SaveHandle,
     mode: SaveMode,
-    automatic: bool,
+    request: Option<MessageId<SaveRequest>>,
 }
 
 #[derive(Resource)]
@@ -193,7 +192,10 @@ pub(crate) fn has_work(
 }
 
 pub(crate) fn process(world: &mut World, mut cursor: Local<MessageCursor<SaveRequest>>) {
-    let requests: Vec<_> = cursor.read(world.resource()).copied().collect();
+    let requests: Vec<_> = cursor
+        .read_with_id(world.resource())
+        .map(|(request, id)| (*request, Some(id)))
+        .collect();
     let mut session_claimed = world.resource::<SaveSession>().operation.is_some();
     let mut list_claimed = world.resource::<SaveSession>().listing.is_some();
     if session_claimed {
@@ -205,50 +207,42 @@ pub(crate) fn process(world: &mut World, mut cursor: Local<MessageCursor<SaveReq
     if !world.resource::<SaveSession>().metadata_reads.is_empty() {
         poll_metadata(world);
     }
-    for request in requests {
+    for (request, id) in requests {
         if let SaveRequest::ReadMetadata(handle) = request {
             match world.resource::<Storage>().read_metadata(handle) {
                 Ok(pending) => world
                     .resource_mut::<SaveSession>()
                     .metadata_reads
                     .push((handle, pending)),
-                Err(error) => reject(world, request, error),
+                Err(error) => reject(world, request, id, error),
             }
         } else if matches!(request, SaveRequest::List) {
             if list_claimed {
-                reject(world, request, Error::Busy);
+                reject(world, request, id, Error::Busy);
             } else {
                 start_list(world);
                 list_claimed = true;
             }
         } else if session_claimed {
-            reject(world, request, Error::Busy);
+            reject(world, request, id, Error::Busy);
         } else {
-            handle_request(world, request);
+            handle_request(world, request, id);
             session_claimed = true;
         }
     }
     if !session_claimed
         && world.resource::<SaveStatus>().can_save()
         && elapsed(world.get_resource::<Time<Real>>()) >= world.resource::<SaveSession>().deadline
-        && let Some(handle) = world.resource::<SaveStatus>().handle()
     {
-        start_save(
-            world,
-            WriteRequest {
-                handle,
-                mode: SaveMode::Current,
-                automatic: true,
-            },
-        );
+        handle_request(world, SaveRequest::Save, None);
     }
 }
 
-fn handle_request(world: &mut World, request: SaveRequest) {
+fn handle_request(world: &mut World, request: SaveRequest, id: Option<MessageId<SaveRequest>>) {
     let active = world.resource::<SaveStatus>().handle();
     match request {
         SaveRequest::New | SaveRequest::Load(_) if active.is_some() => {
-            reject(world, request, Error::AlreadyOpen);
+            reject(world, request, id, Error::AlreadyOpen);
         }
         SaveRequest::New | SaveRequest::Load(_) => {
             let operation = match request {
@@ -263,14 +257,14 @@ fn handle_request(world: &mut World, request: SaveRequest) {
             advance(world);
         }
         SaveRequest::Save | SaveRequest::SaveAsNew | SaveRequest::Close if active.is_none() => {
-            reject(world, request, Error::Closed);
+            reject(world, request, id, Error::Closed);
         }
         SaveRequest::Save => start_save(
             world,
             WriteRequest {
                 handle: active.expect("active save"),
                 mode: SaveMode::Current,
-                automatic: false,
+                request: id,
             },
         ),
         SaveRequest::SaveAsNew => match fresh_handle() {
@@ -279,10 +273,10 @@ fn handle_request(world: &mut World, request: SaveRequest) {
                 WriteRequest {
                     handle,
                     mode: SaveMode::SaveAsNew,
-                    automatic: false,
+                    request: id,
                 },
             ),
-            Err(error) => reject(world, request, error),
+            Err(error) => reject(world, request, id, error),
         },
         SaveRequest::Close => {
             storage::clear_scope(world);
@@ -292,14 +286,14 @@ fn handle_request(world: &mut World, request: SaveRequest) {
             world.write_message(SaveCompleted::Close(Ok(())));
         }
         SaveRequest::Delete(handle) if active == Some(handle) => {
-            reject(world, request, Error::AlreadyOpen);
+            reject(world, request, id, Error::AlreadyOpen);
         }
         SaveRequest::Delete(handle) => match world.resource::<Storage>().delete(handle) {
             Ok(pending) => {
                 world.resource_mut::<SaveSession>().operation =
                     Some(Operation::Delete(handle, pending));
             }
-            Err(error) => reject(world, request, error),
+            Err(error) => reject(world, request, id, error),
         },
         SaveRequest::List | SaveRequest::ReadMetadata(_) => unreachable!(),
     }
@@ -315,7 +309,6 @@ fn advance(world: &mut World) {
             None
         }
         Some(Operation::Load(handle, read)) => advance_load(world, handle, read),
-        Some(Operation::Prepare(request)) => start_write(world, request, false),
         Some(Operation::Write(mut saving, request)) => match saving.pending.poll() {
             Some(result) => {
                 saving.finish(world, &result);
@@ -365,11 +358,16 @@ fn poll_metadata(world: &mut World) {
 fn start_list(world: &mut World) {
     match world.resource::<Storage>().list() {
         Ok(pending) => world.resource_mut::<SaveSession>().listing = Some(pending),
-        Err(error) => reject(world, SaveRequest::List, error),
+        Err(error) => reject(world, SaveRequest::List, None, error),
     }
 }
 
-fn reject(world: &mut World, request: SaveRequest, error: Error) {
+fn reject(
+    world: &mut World,
+    request: SaveRequest,
+    id: Option<MessageId<SaveRequest>>,
+    error: Error,
+) {
     let error = Arc::new(error);
     let completion = match request {
         SaveRequest::List => SaveCompleted::List(Err(error)),
@@ -383,7 +381,7 @@ fn reject(world: &mut World, request: SaveRequest, error: Error) {
             result: Err(error),
         },
         SaveRequest::Save => SaveCompleted::Save {
-            automatic: false,
+            request: id,
             result: Err(error),
         },
         SaveRequest::SaveAsNew => SaveCompleted::SaveAsNew(Err(error)),
@@ -430,39 +428,17 @@ fn start_save(world: &mut World, request: WriteRequest) {
     let mut status = world.resource_mut::<SaveStatus>();
     status.saving = true;
     status.last_save = None;
-    let pending = start_write(world, request, true);
-    world.resource_mut::<SaveSession>().operation = pending;
-}
-
-fn start_write(
-    world: &mut World,
-    request: WriteRequest,
-    allow_preparation: bool,
-) -> Option<Operation> {
     if !ready(world) {
         finish_save(world, Err(Error::NotReady), request);
-        return None;
+        return;
     }
-    if allow_preparation {
-        world.resource_mut::<SaveMetadata>().0.clear();
-    }
-    if allow_preparation
-        && world
-            .resource::<Schedules>()
-            .get(PrepareSave)
-            .is_some_and(|schedule| schedule.systems_len() > 0)
-    {
-        // Give gameplay settlement commands a normal cleanup frame before capture.
-        world.run_schedule(PrepareSave);
-        world.flush();
-        return Some(Operation::Prepare(request));
-    }
+    world.resource_mut::<SaveMetadata>().0.clear();
+    world.run_schedule(PrepareSave);
     match storage::begin_save(world, request.handle, request.mode) {
-        Ok(saving) => Some(Operation::Write(saving, request)),
-        Err(error) => {
-            finish_save(world, Err(error), request);
-            None
+        Ok(saving) => {
+            world.resource_mut::<SaveSession>().operation = Some(Operation::Write(saving, request));
         }
+        Err(error) => finish_save(world, Err(error), request),
     }
 }
 
@@ -502,12 +478,10 @@ fn finish_save(world: &mut World, result: Result<SaveStats, Error>, request: Wri
     if result.is_ok() {
         status.handle = Some(request.handle);
     }
-    if request.automatic || result.is_ok() {
-        reset_deadline(world);
-    }
+    reset_deadline(world);
     let completion = match request.mode {
         SaveMode::Current => SaveCompleted::Save {
-            automatic: request.automatic,
+            request: request.request,
             result,
         },
         SaveMode::SaveAsNew => {

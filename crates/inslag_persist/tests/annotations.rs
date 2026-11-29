@@ -80,14 +80,18 @@ fn annotated_game_needs_only_the_plugin_for_fresh_restore_switch_and_close() {
     let mut second = app(directory.path());
     second.load_request(a).unwrap();
     assert_eq!(second.world().resource::<Score>().0, 42);
-    let (entity, restored_actor, name, transform) = second
+    let (entity, restored_actor) = second
         .world_mut()
-        .query::<(Entity, &Actor, &Name, &Transform)>()
+        .query::<(Entity, &Actor)>()
         .single(second.world())
         .unwrap();
     assert_eq!(entity, restored_actor.peer);
-    assert_eq!(name.as_str(), "actor");
-    assert_eq!(transform.translation.x, 1.);
+    assert!(second.world().get::<Name>(entity).is_none());
+    assert!(second.world().get::<Transform>(entity).is_none());
+    assert_eq!(
+        first.world().get::<Transform>(actor).unwrap().translation.x,
+        1.
+    );
     first.close_request();
     first.new_request();
     assert_eq!(first.world().resource::<Score>().0, 0);

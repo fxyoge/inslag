@@ -128,6 +128,54 @@ fn metadata_is_replaced_on_each_commit_and_read_without_opening_a_session() {
 }
 
 #[test]
+fn timer_and_request_capture_world_and_metadata_without_waiting_a_frame() {
+    for timed in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = app(directory.path());
+        app.add_systems(
+            PrepareSave,
+            |counter: Res<Counter>, mut metadata: ResMut<SaveMetadata>| {
+                metadata.0.insert("counter".into(), vec![counter.0 as u8]);
+            },
+        );
+        app.update();
+        let handle = app.new_request();
+        app.world_mut().resource_mut::<Counter>().0 = 21;
+        let mut completed = app
+            .world()
+            .resource::<Messages<SaveCompleted>>()
+            .get_cursor_current();
+        let request = if timed {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(Duration::from_secs(1));
+            None
+        } else {
+            app.world_mut().write_message(SaveRequest::Save)
+        };
+        app.update();
+        app.world_mut().resource_mut::<Counter>().0 = 32;
+        settle(&mut app);
+        assert!(matches!(
+            completed.read(app.world().resource()).next(),
+            Some(SaveCompleted::Save { request: completed, result: Ok(stats) })
+                if *completed == request && stats.generation == 1
+        ));
+        assert_eq!(app.world().resource::<Counter>().0, 32);
+        let SaveCompleted::ReadMetadata {
+            result: Ok(metadata),
+            ..
+        } = app.request(SaveRequest::ReadMetadata(handle))
+        else {
+            panic!("could not read metadata");
+        };
+        assert_eq!(metadata.0["counter"], [21]);
+        app.reload().unwrap();
+        assert_eq!(app.world().resource::<Counter>().0, 21);
+    }
+}
+
+#[test]
 fn plugin_restores_before_save_opened_and_autosaves_deferred_mutations() {
     let directory = tempfile::tempdir().unwrap();
     let mut first = app(directory.path());
@@ -371,7 +419,7 @@ fn a_batch_reports_busy_requests_without_silently_discarding_them() {
     let results: Vec<_> = cursor.read(app.world().resource()).collect();
     assert!(matches!(results.as_slice(), [
         SaveCompleted::New(Ok(_)),
-        SaveCompleted::Save { automatic: false, result: Err(save) },
+        SaveCompleted::Save { result: Err(save), .. },
         SaveCompleted::Close(Err(close)),
     ] if matches!(**save, Error::Busy) && matches!(**close, Error::Busy)));
     assert!(app.list_request().unwrap().is_empty());
@@ -568,6 +616,7 @@ struct ChangedValue(u64);
 fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = app(directory.path());
+    app.persist_attached_component::<Name>("bevy.name");
     app.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
     let original = app.new_request();
     let keep = app
@@ -577,7 +626,7 @@ fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit(
     let remove = app.world_mut().spawn(DirtyValue(7)).id();
     app.save_request().unwrap();
     app.world_mut().despawn(remove);
-    app.add_systems(PrepareSave, |mut counter: ResMut<Counter>| counter.0 = 89);
+    app.world_mut().resource_mut::<Counter>().0 = 89;
 
     app.world_mut().write_message(SaveRequest::SaveAsNew);
     app.update();
@@ -595,6 +644,7 @@ fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit(
     assert_eq!(app.world().get::<DirtyValue>(keep).unwrap().0, 42);
 
     let mut reader = self::app(directory.path());
+    reader.persist_attached_component::<Name>("bevy.name");
     reader.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
     assert_eq!(reader.list_request().unwrap().len(), 2);
     reader.load_request(original).unwrap();

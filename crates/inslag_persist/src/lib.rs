@@ -34,8 +34,6 @@
 //! ```
 //!
 //! For a new save, resources are initialized with [`FromWorld`] or [`Default`].
-//! Entities with saved components are included; their [`Name`] and
-//! [`Transform`](bevy_transform::components::Transform) components are saved too.
 //!
 //! Give each saved type a unique key and keep it stable when renaming Rust types.
 //! Check [`SaveCompleted`] for load and save results.

@@ -45,10 +45,7 @@ impl Requests for App {
 
     fn save_request(&mut self) -> Result<SaveStats, Arc<Error>> {
         match self.request(SaveRequest::Save) {
-            SaveCompleted::Save {
-                automatic: false,
-                result,
-            } => result,
+            SaveCompleted::Save { result, .. } => result,
             other => panic!("unexpected completion: {other:?}"),
         }
     }

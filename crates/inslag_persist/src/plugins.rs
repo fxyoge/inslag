@@ -91,10 +91,6 @@ impl Plugin for SavePlugin {
                 interval: self.interval,
             });
         }
-        app.persist(component::<bevy_ecs::name::Name>("bevy.name").attached())
-            .persist(
-                component::<bevy_transform::components::Transform>("bevy.transform").attached(),
-            );
         let mut declarations: Vec<_> = inventory::iter::<registration::Declaration>
             .into_iter()
             .collect();
