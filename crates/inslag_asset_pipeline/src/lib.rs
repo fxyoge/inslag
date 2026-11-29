@@ -6,9 +6,9 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    any::Any,
-    cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    any::{Any, TypeId},
+    cell::{RefCell, RefMut},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     io::Write,
     marker::PhantomData,
@@ -297,6 +297,7 @@ impl Pipeline {
                 },
             );
         }
+        drop(evaluator.run);
         reject_symlinks(&self.root, self.published.strip_prefix(&self.root)?)?;
         fs::create_dir_all(&self.published)?;
         reject_symlinks(&self.published, Path::new(".inslag-assets.lock"))?;
@@ -353,10 +354,13 @@ impl Pipeline {
     }
 }
 
+type RunState = RefCell<HashMap<TypeId, Box<dyn Any>>>;
+
 pub struct Context<'a> {
     root: &'a Path,
     cache: &'a Path,
     inputs: &'a BTreeMap<usize, Record>,
+    run: &'a RunState,
     allowed_inputs: BTreeSet<usize>,
     decoded: RefCell<BTreeMap<usize, Arc<dyn Any + Send + Sync>>>,
     tracked: RefCell<BTreeMap<PathBuf, String>>,
@@ -369,6 +373,7 @@ impl<'a> Context<'a> {
         root: &'a Path,
         cache: &'a Path,
         inputs: &'a BTreeMap<usize, Record>,
+        run: &'a RunState,
         allowed_inputs: BTreeSet<usize>,
         temporary: tempfile::TempDir,
     ) -> Self {
@@ -376,6 +381,7 @@ impl<'a> Context<'a> {
             root,
             cache,
             inputs,
+            run,
             allowed_inputs,
             decoded: RefCell::new(BTreeMap::new()),
             tracked: RefCell::new(BTreeMap::new()),
@@ -388,6 +394,15 @@ impl<'a> Context<'a> {
     }
     pub fn work_dir(&self) -> &Path {
         self.temporary.path()
+    }
+    pub fn run_state<T: Default + 'static>(&self) -> RefMut<'_, T> {
+        RefMut::map(self.run.borrow_mut(), |state| {
+            state
+                .entry(TypeId::of::<T>())
+                .or_insert_with(|| Box::new(T::default()))
+                .downcast_mut::<T>()
+                .expect("run state uses its concrete type as the key")
+        })
     }
     pub fn record_provenance(&self, name: impl Into<String>, value: impl Into<String>) {
         self.provenance
@@ -445,6 +460,7 @@ struct Evaluator<'a> {
     memo: BTreeMap<usize, Record>,
     records: BTreeMap<String, Record>,
     report: Report,
+    run: RunState,
     visiting: BTreeSet<usize>,
 }
 
@@ -456,6 +472,7 @@ impl<'a> Evaluator<'a> {
             memo: BTreeMap::new(),
             records: BTreeMap::new(),
             report: Report::default(),
+            run: RunState::default(),
             visiting: BTreeSet::new(),
         }
     }
@@ -540,6 +557,7 @@ impl<'a> Evaluator<'a> {
                 &self.pipeline.root,
                 &self.pipeline.cache,
                 &self.memo,
+                &self.run,
                 inputs.iter().map(|d| Arc::as_ptr(&d.0) as usize).collect(),
                 tempfile::tempdir_in(&self.pipeline.cache)?,
             );

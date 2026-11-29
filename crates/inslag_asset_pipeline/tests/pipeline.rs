@@ -346,3 +346,35 @@ fn old_receipts_require_generation_but_still_own_their_exports() -> Result<()> {
     assert_eq!(report.written, 0);
     pipeline()?.check()
 }
+
+#[derive(Serialize)]
+struct Count(u32);
+impl Operation for Count {
+    type Output = Bytes;
+
+    fn execute(&self, ctx: &Context<'_>) -> Result<Bytes> {
+        let mut count = ctx.run_state::<u32>();
+        *count += 1;
+        Ok(Bytes(count.to_string().into_bytes()))
+    }
+}
+
+#[test]
+fn operations_share_run_state_only_within_one_generation() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let pipeline = || -> Result<Pipeline> {
+        let mut pipeline = Pipeline::new(root.path())?;
+        pipeline.export("first", Asset::new(Count(0)))?;
+        pipeline.export("second", Asset::new(Count(1)))?;
+        Ok(pipeline)
+    };
+    let published = root.path().join("assets/generated");
+    for _ in 0..2 {
+        assert_eq!(pipeline()?.generate()?.executed, 2);
+        assert_eq!(fs::read(published.join("first"))?, b"1");
+        assert_eq!(fs::read(published.join("second"))?, b"2");
+        fs::remove_dir_all(root.path().join("target/inslag-assets"))?;
+        pipeline()?.check()?;
+    }
+    Ok(())
+}

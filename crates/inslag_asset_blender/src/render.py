@@ -27,6 +27,7 @@ def dependencies():
 def render(job):
     if tuple(job["version"]) != bpy.app.version:
         raise ValueError(f"expected Blender {job['version']}, found {bpy.app.version_string}")
+    # Earlier jobs may have changed this file's camera and render settings in memory.
     bpy.ops.wm.open_mainfile(filepath=job["source"])
     scene = bpy.data.scenes[job["scene"]]
     bpy.context.window.scene = scene
@@ -110,4 +111,6 @@ def frame_camera(scene, framing):
 
 
 if __name__ == "__main__":
-    render(json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text()))
+    for line in sys.stdin:
+        render(json.loads(line))
+        print("\nINSLAG_RENDER_DONE", flush=True)

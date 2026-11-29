@@ -11,11 +11,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[cfg(test)]
 mod tests;
+mod worker;
+use worker::Worker;
 
 #[derive(Clone)]
 pub struct Blender {
@@ -343,40 +344,29 @@ impl Operation for Render {
     }
     fn execute(&self, ctx: &Context<'_>) -> Result<Frames> {
         let source = ctx.source(&self.source)?;
-        let job = ctx.work_dir().join("job.json");
-        let worker = ctx.work_dir().join("render.py");
-        fs::write(&worker, include_str!("render.py"))?;
-        fs::write(
-            &job,
-            serde_json::to_vec(
-                &serde_json::json!({"source":source,"version":self.version,"scene":self.scene,"layer":self.layer,"frames":self.frames,"resolution":self.resolution,"framing":self.framing,"output":ctx.work_dir()}),
-            )?,
-        )?;
-        let executable = std::env::var_os("BLENDER").unwrap_or_else(|| "blender".into());
-        let output = Command::new(executable)
-            .args([
-                "--background",
-                "--factory-startup",
-                "--disable-autoexec",
-                "--python-exit-code",
-                "1",
-                "--python",
-            ])
-            .arg(&worker)
-            .arg("--")
-            .arg(&job)
-            .output()
-            .map_err(|e| {
+        let job = serde_json::json!({
+            "source": source,
+            "version": self.version,
+            "scene": self.scene,
+            "layer": self.layer,
+            "frames": self.frames,
+            "resolution": self.resolution,
+            "framing": self.framing,
+            "output": ctx.work_dir(),
+        });
+        {
+            let mut worker = ctx.run_state::<Option<Worker>>();
+            if worker.is_none() {
+                *worker = Some(Worker::start()?);
+            }
+            worker.as_mut().unwrap().render(&job).map_err(|error| {
                 invalid(format!(
-                    "cannot start Blender: {e}; set BLENDER to the pinned executable"
+                    "{} / {} / {}: {error}",
+                    self.source.display(),
+                    self.scene,
+                    self.layer
                 ))
             })?;
-        if !output.status.success() {
-            return Err(invalid(format!(
-                "Blender render failed:\n{}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            )));
         }
         let report: RenderReport =
             serde_json::from_slice(&fs::read(ctx.work_dir().join("report.json"))?)?;
