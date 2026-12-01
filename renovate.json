@@ -22,6 +22,13 @@
     "matchFileNames": ["mise.msrv.toml"],
     "enabled": false
   }, {
+    "description": "Update Rust nightly on Mondays only",
+    "matchManagers": ["mise", "rust-toolchain"],
+    "matchDatasources": ["rust-version"],
+    "matchCurrentValue": "/^nightly(-|$)/",
+    "schedule": ["* * * * 1"],
+    "updateNotScheduled": false
+  }, {
     "matchPackageNames": ["/bevy_.+$/"],
     "groupName": "Bevy"
   }]
