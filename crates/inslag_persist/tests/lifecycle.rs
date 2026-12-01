@@ -608,8 +608,8 @@ struct ChangedValue(u64);
 fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = app(directory.path());
-    app.persist_attached_component::<Name>("bevy.name");
-    app.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
+    app.persist_attached_component::<Name>("bevy.name")
+        .persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
     let original = app.new_request();
     let keep = app
         .world_mut()
@@ -636,8 +636,9 @@ fn save_as_new_copies_unchanged_dirty_components_and_switches_only_after_commit(
     assert_eq!(app.world().get::<DirtyValue>(keep).unwrap().0, 42);
 
     let mut reader = self::app(directory.path());
-    reader.persist_attached_component::<Name>("bevy.name");
-    reader.persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
+    reader
+        .persist_attached_component::<Name>("bevy.name")
+        .persist(component::<DirtyValue>("dirty").capture(Capture::Dirty));
     assert_eq!(reader.list_request().unwrap().len(), 2);
     reader.load_request(original).unwrap();
     assert_eq!(reader.world().resource::<Counter>().0, 10);
