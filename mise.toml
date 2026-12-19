@@ -4,7 +4,7 @@ min_version = "2026.10.5"
 idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
-watchexec = { version = "2.9.0", lazy = true }
+watchexec = { version = "2.9.1", lazy = true }
 
 [tools.rust]
 version = "stable"
